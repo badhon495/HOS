@@ -1,0 +1,155 @@
+package com.hos.app.core.notifications
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.hos.app.MainActivity
+import com.hos.app.R
+import com.hos.app.core.database.Habit
+import com.hos.app.core.database.HabitKind
+import com.hos.app.core.database.Task
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+
+object Reminders {
+    const val CH_HABITS = "habits"
+    const val CH_TASKS = "tasks"
+    const val CH_BUDGET = "budget"
+
+    const val ACTION_HABIT = "com.hos.app.HABIT_REMINDER"
+    const val ACTION_HABIT_DONE = "com.hos.app.HABIT_DONE"
+    const val ACTION_TASK = "com.hos.app.TASK_REMINDER"
+    const val ACTION_TASK_DONE = "com.hos.app.TASK_DONE"
+    const val EXTRA_ID = "id"
+
+    private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    fun habitCode(id: Long) = (id * 10 + 1).toInt()
+    fun taskCode(id: Long) = (id * 10 + 2).toInt()
+    fun budgetCode(id: Long) = (id * 10 + 3).toInt()
+
+    fun ensureChannels(context: Context) {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannels(
+            listOf(
+                NotificationChannel(CH_HABITS, "Habit reminders", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_TASKS, "Task reminders", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(CH_BUDGET, "Budget alerts", NotificationManager.IMPORTANCE_DEFAULT),
+            ),
+        )
+    }
+
+    private fun receiverIntent(context: Context, action: String, id: Long, code: Int): PendingIntent =
+        PendingIntent.getBroadcast(
+            context, code,
+            Intent(context, ReminderReceiver::class.java).setAction(action).putExtra(EXTRA_ID, id),
+            FLAGS,
+        )
+
+    private fun alarm(context: Context) = context.getSystemService(AlarmManager::class.java)
+
+    /** Next time this habit's reminder fires, or null if it has none. Bit 0 of reminderDays = Monday. */
+    fun nextHabitTime(h: Habit, now: LocalDateTime = LocalDateTime.now()): LocalDateTime? {
+        val minute = h.reminderMinute ?: return null
+        if (h.isArchived || h.reminderDays and 127 == 0) return null
+        val time = LocalTime.of(minute / 60, minute % 60)
+        for (i in 0..7) {
+            val day = now.toLocalDate().plusDays(i.toLong())
+            val at = LocalDateTime.of(day, time)
+            val bit = 1 shl (day.dayOfWeek.value - 1)
+            if (at.isAfter(now) && h.reminderDays and bit != 0) return at
+        }
+        return null
+    }
+
+    fun scheduleHabit(context: Context, h: Habit) {
+        val pi = receiverIntent(context, ACTION_HABIT, h.id, habitCode(h.id))
+        val next = nextHabitTime(h)
+        if (next == null) { alarm(context).cancel(pi); return }
+        // Inexact (no exact-alarm permission); same trade-off as dhikr's ReminderScheduler.
+        alarm(context).setAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP, next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi,
+        )
+    }
+
+    fun cancelHabit(context: Context, id: Long) =
+        alarm(context).cancel(receiverIntent(context, ACTION_HABIT, id, habitCode(id)))
+
+    fun scheduleTask(context: Context, t: Task) {
+        val pi = receiverIntent(context, ACTION_TASK, t.id, taskCode(t.id))
+        val at = t.remindAtMillis
+        if (at == null || t.completedAt != null || at <= System.currentTimeMillis()) { alarm(context).cancel(pi); return }
+        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+    }
+
+    fun cancelTask(context: Context, id: Long) {
+        alarm(context).cancel(receiverIntent(context, ACTION_TASK, id, taskCode(id)))
+        NotificationManagerCompat.from(context).cancel(taskCode(id))
+    }
+
+    fun canPost(context: Context): Boolean =
+        (Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    private fun openApp(context: Context, open: String): PendingIntent = PendingIntent.getActivity(
+        context, open.hashCode(),
+        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN, open)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        FLAGS,
+    )
+
+    @Suppress("MissingPermission")
+    fun showHabit(context: Context, h: Habit) {
+        if (!canPost(context)) return
+        val b = NotificationCompat.Builder(context, CH_HABITS)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setContentTitle(h.name)
+            .setContentText(h.question.ifBlank { "Time for ${h.name}" })
+            .setContentIntent(openApp(context, MainActivity.OPEN_HABITS))
+            .setAutoCancel(true)
+        if (h.kind == HabitKind.YES_NO) {
+            b.addAction(0, "Done", receiverIntent(context, ACTION_HABIT_DONE, h.id, habitCode(h.id) + 5))
+        }
+        NotificationManagerCompat.from(context).notify(habitCode(h.id), b.build())
+    }
+
+    @Suppress("MissingPermission")
+    fun showTask(context: Context, t: Task) {
+        if (!canPost(context)) return
+        val n = NotificationCompat.Builder(context, CH_TASKS)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setContentTitle(t.title)
+            .setContentText(t.notes.ifBlank { "Task reminder" })
+            .setContentIntent(openApp(context, MainActivity.OPEN_TASKS))
+            .addAction(0, "Complete", receiverIntent(context, ACTION_TASK_DONE, t.id, taskCode(t.id) + 5))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(taskCode(t.id), n)
+    }
+
+    @Suppress("MissingPermission")
+    fun showBudget(context: Context, budgetId: Long, title: String, text: String) {
+        if (!canPost(context)) return
+        val n = NotificationCompat.Builder(context, CH_BUDGET)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openApp(context, MainActivity.OPEN_BUDGET))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(budgetCode(budgetId), n)
+    }
+
+    fun cancelNotification(context: Context, code: Int) = NotificationManagerCompat.from(context).cancel(code)
+}

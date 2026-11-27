@@ -1,0 +1,260 @@
+package com.hos.app.core.database
+
+import androidx.compose.runtime.Immutable
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
+
+// ---------- Money ----------
+
+object TxnType { const val EXPENSE = 0; const val INCOME = 1; const val TRANSFER = 2 }
+
+@Immutable @Serializable
+@Entity(tableName = "wallet")
+data class Wallet(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val emoji: String = "👛",
+    val color: Int = 0,
+    val currency: String = "BDT",
+    /** Manual conversion rate: 1 unit of this wallet's currency in the main currency. */
+    val rateToMain: Double = 1.0,
+    val initialMinor: Long = 0,
+    val isArchived: Boolean = false,
+    /** Hidden wallets are excluded from the Home total. */
+    val isHidden: Boolean = false,
+    val sortOrder: Int = 0,
+)
+
+@Immutable @Serializable
+@Entity(tableName = "category")
+data class Category(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val emoji: String,
+    val color: Int = 0,
+    /** [TxnType.EXPENSE] or [TxnType.INCOME]. */
+    val type: Int,
+    val isArchived: Boolean = false,
+    val sortOrder: Int = 0,
+)
+
+@Immutable @Serializable
+@Entity(
+    tableName = "txn",
+    foreignKeys = [
+        ForeignKey(Wallet::class, ["id"], ["walletId"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(Wallet::class, ["id"], ["toWalletId"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(Category::class, ["id"], ["categoryId"], onDelete = ForeignKey.SET_NULL),
+    ],
+    indices = [Index("epochMillis"), Index("walletId"), Index("toWalletId"), Index("categoryId")],
+)
+data class Txn(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: Int,
+    /** Always positive; [type] carries the sign. */
+    val amountMinor: Long,
+    val walletId: Long,
+    val toWalletId: Long? = null,
+    /** Amount landing in [toWalletId] when currencies differ; null = same as [amountMinor]. */
+    val toAmountMinor: Long? = null,
+    val categoryId: Long? = null,
+    val title: String = "",
+    val note: String = "",
+    /** Comma separated, no spaces around. */
+    val tags: String = "",
+    val epochMillis: Long,
+    val recurringId: Long? = null,
+)
+
+object PeriodUnit { const val DAY = 0; const val WEEK = 1; const val MONTH = 2; const val YEAR = 3 }
+
+@Immutable @Serializable
+@Entity(tableName = "recurring")
+data class RecurringTxn(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: Int,
+    val amountMinor: Long,
+    val walletId: Long,
+    val toWalletId: Long? = null,
+    val categoryId: Long? = null,
+    val title: String = "",
+    val note: String = "",
+    val tags: String = "",
+    val unit: Int = PeriodUnit.MONTH,
+    val every: Int = 1,
+    /** Next occurrence not yet generated. */
+    val nextMillis: Long,
+    val endMillis: Long? = null,
+)
+
+object BudgetType { const val EXPENSE = 0; const val SAVING = 1 }
+
+@Immutable @Serializable
+@Entity(tableName = "budget")
+data class Budget(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val type: Int = BudgetType.EXPENSE,
+    val targetMinor: Long,
+    val startEpochDay: Long,
+    /** Only for one-off budgets ([unit] == null). */
+    val endEpochDay: Long? = null,
+    /** Null = one-off budget from start to end. */
+    val unit: Int? = PeriodUnit.MONTH,
+    val every: Int = 1,
+    /** Comma separated ids; empty = all. */
+    val categoryIds: String = "",
+    val walletIds: String = "",
+    val tags: String = "",
+    val alertPercent: Int = 80,
+    /** Highest alert level already sent for [lastAlertCycleStart]: 0 none, 1 warn, 2 over. */
+    val lastAlertLevel: Int = 0,
+    val lastAlertCycleStart: Long = Long.MIN_VALUE,
+    val isArchived: Boolean = false,
+)
+
+// ---------- Goals / habits ----------
+
+@Immutable @Serializable
+@Entity(tableName = "goal")
+data class LifeGoal(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val why: String = "",
+    val emoji: String = "🎯",
+    val color: Int = 0,
+    val targetEpochDay: Long? = null,
+    val isArchived: Boolean = false,
+    val sortOrder: Int = 0,
+)
+
+object HabitKind { const val YES_NO = 0; const val NUMERICAL = 1 }
+object TargetType { const val AT_LEAST = 0; const val AT_MOST = 1 }
+
+@Immutable @Serializable
+@Entity(
+    tableName = "habit",
+    foreignKeys = [ForeignKey(LifeGoal::class, ["id"], ["goalId"], onDelete = ForeignKey.RESTRICT)],
+    indices = [Index("goalId")],
+)
+data class Habit(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val goalId: Long,
+    val name: String,
+    val question: String = "",
+    val color: Int = 0,
+    val kind: Int = HabitKind.YES_NO,
+    val targetType: Int = TargetType.AT_LEAST,
+    val targetValue: Double = 0.0,
+    val unit: String = "",
+    /** Frequency = freqNum times in freqDen days (Loop model). */
+    val freqNum: Int = 1,
+    val freqDen: Int = 1,
+    /** 1 = highest, 4 = lowest. */
+    val priority: Int = 2,
+    /** Minute of day; null = no reminder. */
+    val reminderMinute: Int? = null,
+    /** Bit 0 = Monday .. bit 6 = Sunday. */
+    val reminderDays: Int = 127,
+    val isArchived: Boolean = false,
+    val position: Int = 0,
+)
+
+object EntryValue {
+    const val UNKNOWN = -1
+    const val NO = 0
+    const val YES_AUTO = 1
+    const val YES_MANUAL = 2
+    const val SKIP = 3
+}
+
+@Immutable @Serializable
+@Entity(
+    tableName = "habit_entry",
+    primaryKeys = ["habitId", "epochDay"],
+    foreignKeys = [ForeignKey(Habit::class, ["id"], ["habitId"], onDelete = ForeignKey.CASCADE)],
+)
+data class HabitEntry(
+    val habitId: Long,
+    val epochDay: Long,
+    /** Yes/no: [EntryValue]. Numerical: amount × 1000. */
+    val value: Int,
+    val notes: String = "",
+)
+
+// ---------- Tasks ----------
+
+@Immutable @Serializable
+@Entity(tableName = "task_list")
+data class TaskList(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val emoji: String = "📋",
+    val color: Int = 0,
+    val sortOrder: Int = 0,
+)
+
+@Immutable @Serializable
+@Entity(
+    tableName = "task",
+    foreignKeys = [
+        ForeignKey(Habit::class, ["id"], ["habitId"], onDelete = ForeignKey.SET_NULL),
+        ForeignKey(Task::class, ["id"], ["parentId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(TaskList::class, ["id"], ["listId"], onDelete = ForeignKey.SET_NULL),
+    ],
+    indices = [Index("dueEpochDay"), Index("completedAt"), Index("habitId"), Index("parentId"), Index("listId")],
+)
+data class Task(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val notes: String = "",
+    /** 1 = highest (P1), 4 = none. */
+    val priority: Int = 4,
+    val dueEpochDay: Long? = null,
+    val dueMinute: Int? = null,
+    val habitId: Long? = null,
+    val parentId: Long? = null,
+    val listId: Long? = null,
+    val tags: String = "",
+    /** [PeriodUnit] or null = not repeating. */
+    val repeatUnit: Int? = null,
+    val repeatEvery: Int = 1,
+    val repeatFromCompletion: Boolean = false,
+    val remindAtMillis: Long? = null,
+    val estimateMinutes: Int? = null,
+    val completedAt: Long? = null,
+    val position: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+// ---------- Query rows ----------
+
+@Immutable
+data class TxnRow(
+    @Embedded val txn: Txn,
+    val catName: String?,
+    val catEmoji: String?,
+    val catColor: Int?,
+    val walletName: String,
+    val walletRate: Double,
+    val toWalletName: String?,
+)
+
+@Immutable
+data class WalletBalance(
+    @Embedded val wallet: Wallet,
+    val balance: Long,
+)
+
+@Immutable
+data class TaskRow(
+    @Embedded val task: Task,
+    val habitName: String?,
+    val listName: String?,
+    val subtaskCount: Int,
+    val subtaskDone: Int,
+)

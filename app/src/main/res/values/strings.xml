@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HOS</string>
+    <string name="shortcut_spend">Add expense</string>
+    <string name="shortcut_task">Add task</string>
+</resources>
