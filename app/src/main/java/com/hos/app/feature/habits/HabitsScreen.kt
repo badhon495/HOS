@@ -124,7 +124,7 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
         if (s.goals.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
                 item(key = "all") { HosChip("All", s.goalFilter == null, { vm.setGoal(null) }) }
-                items(s.goals, key = { it.id }) { g -> HosChip("${g.emoji} ${g.title}", s.goalFilter == g.id, { vm.setGoal(g.id) }, color = paletteColor(g.color)) }
+                items(s.goals, key = { it.id }) { g -> HosChip(g.title, s.goalFilter == g.id, { vm.setGoal(g.id) }, color = paletteColor(g.color), icon = g.emoji) }
             }
         }
 
@@ -135,14 +135,14 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
             if (s.goals.isEmpty() && !s.showArchived) {
                 item(key = "noGoals") {
                     EmptyState(
-                        "🎯", "Start with a life goal",
+                        "target", "Start with a life goal",
                         "Every habit serves a goal — health, family, career, faith. Create one, then add the habits that move you toward it.",
                         action = "Create life goal", onAction = { nav.navigate(Routes.goalEdit(thenHabit = true)) },
                     )
                 }
             } else if (s.habits.isEmpty()) {
                 item(key = "noHabits") {
-                    EmptyState("🌱", if (s.showArchived) "No archived habits" else "No habits here yet", "Small, repeatable actions add up.",
+                    EmptyState("growth", if (s.showArchived) "No archived habits" else "No habits here yet", "Small, repeatable actions add up.",
                         action = if (s.showArchived) null else "New habit", onAction = ::newHabit)
                 }
             } else {
@@ -170,7 +170,7 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(st.habit.name, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        HabitMeta(listOfNotNull(goal?.emoji, HabitMath.frequencyLabel(st.habit.freqNum, st.habit.freqDen), st.currentStreak.takeIf { it > 1 }?.let { "🔥$it" }).joinToString(" · "))
+                        HabitMeta(listOfNotNull(HabitMath.frequencyLabel(st.habit.freqNum, st.habit.freqDen), st.currentStreak.takeIf { it > 1 }?.let { "$it-day streak" }).joinToString(" · "))
                     }
                     days.forEach { d ->
                         Box(Modifier.width(38.dp), contentAlignment = Alignment.Center) {

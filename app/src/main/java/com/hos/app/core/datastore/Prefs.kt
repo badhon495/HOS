@@ -30,6 +30,7 @@ data class AppSettings(
     val currencySymbol: String = "৳",
     val symbolAfter: Boolean = false,
     val privacyMode: Boolean = false,
+    val hideBalance: Boolean = false, // Home's eye toggle; privacyMode hides every amount
     val firstDayOfWeek: Int = 6, // java.time DayOfWeek value; 6 = Saturday
     val skipEnabled: Boolean = true,
     val habitReminders: Boolean = true,
@@ -53,6 +54,7 @@ object Keys {
     val currencySymbol = stringPreferencesKey("currency_symbol")
     val symbolAfter = booleanPreferencesKey("symbol_after")
     val privacyMode = booleanPreferencesKey("privacy_mode")
+    val hideBalance = booleanPreferencesKey("hide_balance")
     val firstDayOfWeek = intPreferencesKey("first_day_of_week")
     val skipEnabled = booleanPreferencesKey("skip_enabled")
     val habitReminders = booleanPreferencesKey("habit_reminders")
@@ -78,6 +80,7 @@ class PrefsRepository(private val context: Context) {
             currencySymbol = p[Keys.currencySymbol] ?: d.currencySymbol,
             symbolAfter = p[Keys.symbolAfter] ?: d.symbolAfter,
             privacyMode = p[Keys.privacyMode] ?: d.privacyMode,
+            hideBalance = p[Keys.hideBalance] ?: d.hideBalance,
             firstDayOfWeek = p[Keys.firstDayOfWeek] ?: d.firstDayOfWeek,
             skipEnabled = p[Keys.skipEnabled] ?: d.skipEnabled,
             habitReminders = p[Keys.habitReminders] ?: d.habitReminders,

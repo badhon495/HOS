@@ -134,8 +134,8 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
             HosCard(padding = 8.dp) {
                 val habit = habits.firstOrNull { it.id == task.habitId }
                 val goal = habit?.let { h -> goals.firstOrNull { it.id == h.goalId } }
-                ValueRow("Habit", habit?.let { "${goal?.emoji ?: ""} ${it.name}" } ?: "None", { dialog = "habit" }, HosIcons.Target)
-                ValueRow("List", lists.firstOrNull { it.id == task.listId }?.let { "${it.emoji} ${it.name}" } ?: "None", { dialog = "list" }, HosIcons.Tasks)
+                ValueRow("Habit", habit?.name ?: "None", { dialog = "habit" }, HosIcons.Target)
+                ValueRow("List", lists.firstOrNull { it.id == task.listId }?.name ?: "None", { dialog = "list" }, HosIcons.Tasks)
                 HosTextField(task.tags, { task = task.copy(tags = it.replace(" ", "")) }, "Tags (comma separated)")
             }
 
@@ -188,10 +188,10 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
         }, { dialog = null })
         "habit" -> {
             val active = habits.filter { !it.isArchived }
-            ChoiceDialog("Habit", listOf("None") + active.map { h -> "${goals.firstOrNull { it.id == h.goalId }?.emoji ?: ""} ${h.name}" },
+            ChoiceDialog("Habit", listOf("None") + active.map { it.name },
                 active.indexOfFirst { it.id == task.habitId } + 1, { i -> task = task.copy(habitId = if (i == 0) null else active[i - 1].id) }, { dialog = null })
         }
-        "list" -> ChoiceDialog("List", listOf("None") + lists.map { "${it.emoji} ${it.name}" }, lists.indexOfFirst { it.id == task.listId } + 1,
+        "list" -> ChoiceDialog("List", listOf("None") + lists.map { it.name }, lists.indexOfFirst { it.id == task.listId } + 1,
             { i -> task = task.copy(listId = if (i == 0) null else lists[i - 1].id) }, { dialog = null })
         "delete" -> ConfirmDialog("Delete task?", "This also deletes its subtasks.", "Delete", {
             app.applicationScope.launch { app.tasks.delete(task) }

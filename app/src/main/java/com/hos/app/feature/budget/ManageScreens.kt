@@ -41,8 +41,8 @@ import com.hos.app.core.datastore.AppSettings
 import com.hos.app.core.money.Money
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.ColorPicker
-import com.hos.app.ui.EmojiBadge
-import com.hos.app.ui.EmojiPicker
+import com.hos.app.ui.IconBadge
+import com.hos.app.ui.IconPicker
 import com.hos.app.ui.HosIcons
 import com.hos.app.ui.HosTextField
 import com.hos.app.ui.IconAction
@@ -76,7 +76,7 @@ fun WalletsScreen(app: HosApplication, onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(ListRowShape).background(c.card).clickable { editing = w }.padding(14.dp),
                 ) {
-                    EmojiBadge(w.emoji, paletteColor(w.color))
+                    IconBadge(w.emoji, paletteColor(w.color))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(w.name, fontSize = 15.sp, color = if (w.isArchived) c.faint else c.text)
@@ -108,7 +108,7 @@ private fun WalletDialog(app: HosApplication, initial: Wallet, onDismiss: () -> 
                 HosTextField(initialText, { initialText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' } }, "Starting balance", keyboardType = KeyboardType.Decimal)
                 HosTextField(w.currency, { w = w.copy(currency = it.uppercase().take(4)) }, "Currency code")
                 HosTextField(rateText, { rateText = it.filter { ch -> ch.isDigit() || ch == '.' } }, "1 ${w.currency} = ? in main currency", keyboardType = KeyboardType.Decimal)
-                EmojiPicker(w.emoji) { w = w.copy(emoji = it) }
+                IconPicker(w.emoji) { w = w.copy(emoji = it) }
                 ColorPicker(w.color) { w = w.copy(color = it) }
                 SwitchRow("Hide from total", w.isHidden, { w = w.copy(isHidden = it) })
                 if (initial.id != 0L) SwitchRow("Archived", w.isArchived, { w = w.copy(isArchived = it) })
@@ -146,7 +146,7 @@ fun CategoriesScreen(app: HosApplication, onBack: () -> Unit) {
     val list = all.filter { it.type == type }
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ScreenHeader("Categories", onBack = onBack) {
-            IconAction(HosIcons.Plus, "New category") { editing = Category(name = "", emoji = "📦", type = type, sortOrder = list.size) }
+            IconAction(HosIcons.Plus, "New category") { editing = Category(name = "", emoji = "other", type = type, sortOrder = list.size) }
         }
         Segmented(listOf("Expense", "Income"), type, { type = it }, Modifier.padding(horizontal = 16.dp))
         LazyColumn(contentPadding = PaddingValues(16.dp)) {
@@ -155,7 +155,7 @@ fun CategoriesScreen(app: HosApplication, onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(ListRowShape).background(c.card).clickable { editing = cat }.padding(12.dp),
                 ) {
-                    EmojiBadge(cat.emoji, paletteColor(cat.color), 36.dp)
+                    IconBadge(cat.emoji, paletteColor(cat.color), 36.dp)
                     Spacer(Modifier.width(12.dp))
                     Text(cat.name + if (cat.isArchived) " (archived)" else "", fontSize = 15.sp, color = if (cat.isArchived) c.faint else c.text)
                 }
@@ -171,8 +171,7 @@ fun CategoriesScreen(app: HosApplication, onBack: () -> Unit) {
             text = {
                 Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
                     HosTextField(cat.name, { cat = cat.copy(name = it) }, "Name")
-                    EmojiPicker(cat.emoji) { cat = cat.copy(emoji = it) }
-                    HosTextField(cat.emoji, { if (it.isNotBlank()) cat = cat.copy(emoji = it.trim().take(4)) }, "Or type any emoji")
+                    IconPicker(cat.emoji) { cat = cat.copy(emoji = it) }
                     ColorPicker(cat.color) { cat = cat.copy(color = it) }
                     if (initial.id != 0L) SwitchRow("Archived", cat.isArchived, { cat = cat.copy(isArchived = it) }, "Hidden from pickers, records kept")
                 }

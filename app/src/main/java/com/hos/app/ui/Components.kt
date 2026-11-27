@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -175,7 +176,7 @@ fun PillButton(
 }
 
 @Composable
-fun HosChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null) {
+fun HosChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null, icon: String? = null) {
     val c = HosTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -188,6 +189,10 @@ fun HosChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
     ) {
         if (color != null) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+            Spacer(Modifier.width(6.dp))
+        }
+        if (icon != null) {
+            Icon(appIcon(icon), null, tint = color ?: c.dim, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
         Text(label, fontSize = 13.sp, color = if (selected) c.text else c.dim, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
@@ -255,11 +260,12 @@ fun ProgressBar(progress: Float, modifier: Modifier = Modifier, color: Color = H
 }
 
 @Composable
-fun EmptyState(emoji: String, title: String, body: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
+/** [icon] is an [AppIcons] key. */
+fun EmptyState(icon: String, title: String, body: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
     val c = HosTheme.colors
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 24.dp)) {
-        Text(emoji, fontSize = 40.sp)
-        Spacer(Modifier.height(10.dp))
+        IconBadge(icon, c.sage, 64.dp)
+        Spacer(Modifier.height(14.dp))
         Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         Spacer(Modifier.height(4.dp))
         Text(body, fontSize = 13.sp, color = c.dim, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -271,9 +277,10 @@ fun EmptyState(emoji: String, title: String, body: String, modifier: Modifier = 
 }
 
 @Composable
-fun EmojiBadge(emoji: String, color: Color, size: Dp = 40.dp) {
+/** Tinted circle holding an [AppIcons] icon; [icon] is a key or a legacy emoji. */
+fun IconBadge(icon: String, color: Color, size: Dp = 40.dp) {
     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(size).clip(CircleShape).background(color.copy(alpha = 0.18f))) {
-        Text(emoji, fontSize = (size.value * 0.45f).sp)
+        Icon(appIcon(icon), contentDescription = null, tint = color, modifier = Modifier.size(size * 0.48f))
     }
 }
 
@@ -360,23 +367,22 @@ fun ColorPicker(selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
-private val QuickEmojis = listOf(
-    "🎯", "💪", "📚", "🧘", "🏃", "💧", "🍎", "😴", "🙏", "💼", "💰", "🏠", "❤️", "🧠", "✍️", "🎨",
-    "🎵", "🌱", "🚭", "📵", "🧹", "👪", "💻", "🛒", "✈️", "🚌", "🍚", "💡", "💊", "🎁", "👛", "🏦",
-)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EmojiPicker(selected: String, onSelect: (String) -> Unit) {
+fun IconPicker(selected: String, onSelect: (String) -> Unit) {
     val c = HosTheme.colors
+    val sel = AppIcons.keyOf(selected)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-        QuickEmojis.forEach { e ->
+        AppIcons.all.forEach { e ->
+            val on = e.key == sel
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(40.dp).clip(CircleShape)
-                    .background(if (e == selected) c.sageSoft else Color.Transparent)
-                    .clickable(role = Role.RadioButton) { onSelect(e) },
-            ) { Text(e, fontSize = 20.sp) }
+                modifier = Modifier.size(44.dp).clip(CircleShape)
+                    .background(if (on) c.sageSoft else Color.Transparent)
+                    .let { if (on) it.border(1.5.dp, c.sage, CircleShape) else it }
+                    .semantics { contentDescription = e.label; this.selected = on }
+                    .clickable(role = Role.RadioButton) { onSelect(e.key) },
+            ) { Icon(e.icon, null, tint = if (on) c.text else c.dim, modifier = Modifier.size(22.dp)) }
         }
     }
 }

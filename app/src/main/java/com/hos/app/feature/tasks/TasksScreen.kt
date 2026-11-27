@@ -187,7 +187,7 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
                 HosChip(v.label, s.filter.view == v && s.filter.listId == null, { vm.filter.value = vm.filter.value.copy(view = v, listId = null) })
             }
             items(s.lists, key = { "l${it.id}" }) { l ->
-                HosChip("${l.emoji} ${l.name}", s.filter.listId == l.id, { vm.filter.value = vm.filter.value.copy(view = null, listId = l.id) })
+                HosChip(l.name, s.filter.listId == l.id, { vm.filter.value = vm.filter.value.copy(view = null, listId = l.id) })
             }
         }
         val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -219,7 +219,7 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
             if (s.sections.isEmpty()) {
                 item(key = "empty") {
                     EmptyState(
-                        if (s.filter.view == TaskView.DONE) "📭" else "✨",
+                        if (s.filter.view == TaskView.DONE) "list" else "sparkles",
                         if (s.filter.view == TaskView.DONE) "Nothing completed yet" else "All clear",
                         "Add a task above. Use !1–!4 for priority, #tag, and today or tomorrow.",
                     )
@@ -311,7 +311,7 @@ fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -
             val meta = listOfNotNull(
                 t.dueEpochDay?.let { Dates.relativeDay(it) + (t.dueMinute?.let { m -> " " + Dates.time(m) } ?: "") },
                 t.repeatUnit?.let { "↻" },
-                t.remindAtMillis?.let { "🔔" },
+                t.remindAtMillis?.let { "Reminder" },
                 row.habitName?.let { "◎ $it" },
                 row.listName,
                 if (row.subtaskCount > 0) "${row.subtaskDone}/${row.subtaskCount}" else null,

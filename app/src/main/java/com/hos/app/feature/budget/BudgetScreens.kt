@@ -112,7 +112,7 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
             Text(if (cats.isEmpty()) "All categories" else "${cats.size} selected", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 categories.filter { !it.isArchived && (b.type == BudgetType.SAVING || it.type == TxnType.EXPENSE) }.forEach { cat ->
-                    HosChip("${cat.emoji} ${cat.name}", cat.id in cats, {
+                    HosChip(cat.name, cat.id in cats, icon = cat.emoji, onClick = {
                         val next = if (cat.id in cats) cats - cat.id else cats + cat.id
                         b = b.copy(categoryIds = next.joinToString(","))
                     })
@@ -122,7 +122,7 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
             Text(if (ws.isEmpty()) "All wallets" else "${ws.size} selected", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 wallets.filter { !it.wallet.isArchived }.forEach { w ->
-                    HosChip("${w.wallet.emoji} ${w.wallet.name}", w.wallet.id in ws, {
+                    HosChip(w.wallet.name, w.wallet.id in ws, icon = w.wallet.emoji, onClick = {
                         val next = if (w.wallet.id in ws) ws - w.wallet.id else ws + w.wallet.id
                         b = b.copy(walletIds = next.joinToString(","))
                     })

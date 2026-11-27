@@ -1,5 +1,6 @@
 package com.hos.app.feature.onboarding
 
+import com.hos.app.ui.IconBadge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +42,7 @@ import com.hos.app.core.datastore.AppSettings
 import com.hos.app.core.datastore.Keys
 import com.hos.app.core.datastore.ThemeMode
 import com.hos.app.core.money.Money
-import com.hos.app.ui.EmojiPicker
+import com.hos.app.ui.IconPicker
 import com.hos.app.ui.HosChip
 import com.hos.app.ui.HosTextField
 import com.hos.app.ui.PillButton
@@ -60,13 +61,13 @@ fun OnboardingScreen(app: HosApplication) {
     var balance by remember { mutableStateOf("") }
     var goalTitle by remember { mutableStateOf("") }
     var goalWhy by remember { mutableStateOf("") }
-    var goalEmoji by remember { mutableStateOf("🎯") }
+    var goalEmoji by remember { mutableStateOf("target") }
 
     fun finish() = scope.launch {
         val money = app.database.moneyDao()
         app.prefs.set(Keys.currencySymbol, symbol.ifBlank { "৳" })
         if (money.walletCount() == 0) {
-            money.upsertWallet(Wallet(name = walletName.ifBlank { "Cash" }, emoji = "👛", color = 4, initialMinor = balance.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0))
+            money.upsertWallet(Wallet(name = walletName.ifBlank { "Cash" }, emoji = "wallet", color = 4, initialMinor = balance.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0))
         }
         if (goalTitle.isNotBlank()) app.database.habitDao().upsertGoal(LifeGoal(title = goalTitle.trim(), why = goalWhy.trim(), emoji = goalEmoji, color = 3))
         app.prefs.set(Keys.hasSeenOnboarding, true)
@@ -77,7 +78,7 @@ fun OnboardingScreen(app: HosApplication) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
                 when (page) {
                     0 -> {
-                        Text("🌿", fontSize = 56.sp)
+                        IconBadge("nature", HosTheme.colors.sage, 80.dp)
                         Title("Welcome to HOS")
                         Body("Your money, habits and tasks — together, offline, and calm. Habits grow from life goals; tasks can belong to habits.")
                         Spacer(Modifier.height(20.dp))
@@ -89,7 +90,7 @@ fun OnboardingScreen(app: HosApplication) {
                         }
                     }
                     1 -> {
-                        Text("👛", fontSize = 56.sp)
+                        IconBadge("wallet", HosTheme.colors.sage, 80.dp)
                         Title("Your first wallet")
                         Body("Add more later — bank, bKash, savings. Home shows the total.")
                         HosTextField(symbol, { symbol = it.take(4) }, "Currency symbol")
@@ -97,12 +98,12 @@ fun OnboardingScreen(app: HosApplication) {
                         HosTextField(balance, { balance = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Current balance", keyboardType = KeyboardType.Decimal)
                     }
                     else -> {
-                        Text(goalEmoji, fontSize = 56.sp)
+                        IconBadge(goalEmoji, HosTheme.colors.sage, 80.dp)
                         Title("A life goal")
                         Body("What are you working toward? Every habit lives under a goal. You can skip this and add one later.")
                         HosTextField(goalTitle, { goalTitle = it }, "e.g. Be healthy and strong")
                         HosTextField(goalWhy, { goalWhy = it }, "Why it matters (optional)", singleLine = false)
-                        EmojiPicker(goalEmoji) { goalEmoji = it }
+                        IconPicker(goalEmoji) { goalEmoji = it }
                     }
                 }
             }

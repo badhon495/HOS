@@ -1,5 +1,6 @@
 package com.hos.app.feature.budget
 
+import com.hos.app.ui.appIcon
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,7 +64,7 @@ import com.hos.app.core.money.Cycle
 import com.hos.app.core.time.Dates
 import com.hos.app.feature.home.TxnLine
 import com.hos.app.ui.ConfirmDialog
-import com.hos.app.ui.EmojiBadge
+import com.hos.app.ui.IconBadge
 import com.hos.app.ui.EmptyState
 import com.hos.app.ui.HosCard
 import com.hos.app.ui.HosChip
@@ -230,7 +231,10 @@ private fun LazyListScope.recordsTab(
                     Modifier.clip(RoundedCornerShape(22.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(22.dp))
                         .clickable { nav.navigate(Routes.WALLETS) }.padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
-                    Text("${w.wallet.emoji} ${w.wallet.name}", fontSize = 12.sp, color = c.dim)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(appIcon(w.wallet.emoji), null, tint = paletteColor(w.wallet.color), modifier = Modifier.size(14.dp))
+                        Text(" " + w.wallet.name, fontSize = 12.sp, color = c.dim)
+                    }
                     Text(
                         (if (w.wallet.currency != "BDT" || w.wallet.rateToMain != 1.0) w.wallet.currency + " " else "") +
                             com.hos.app.core.money.Money.format(w.balance, "", false, s.settings.privacyMode),
@@ -278,7 +282,7 @@ private fun LazyListScope.recordsTab(
             (q.isEmpty() || listOf(r.txn.title, r.txn.note, r.catName ?: "", r.txn.tags, r.walletName).any { it.lowercase().contains(q.removePrefix("#")) })
     }
     if (rows.isEmpty()) {
-        item(key = "empty") { EmptyState("🧾", "No records", "Tap Record to add income, an expense or a transfer.") }
+        item(key = "empty") { EmptyState("receipt", "No records", "Tap Record to add income, an expense or a transfer.") }
     }
     rows.groupBy { Dates.dayOf(it.txn.epochMillis) }.forEach { (day, dayRows) ->
         item(key = "d$day") {
@@ -317,7 +321,7 @@ private fun LazyListScope.budgetsTab(s: BudgetUiState, nav: NavController) {
     }
     val active = s.budgets.filter { !it.budget.isArchived }
     if (active.isEmpty()) {
-        item(key = "empty") { EmptyState("🐷", "No budgets yet", "Set a monthly limit for food, or save toward a trip.") }
+        item(key = "empty") { EmptyState("savings", "No budgets yet", "Set a monthly limit for food, or save toward a trip.") }
     }
     items(active, key = { it.budget.id }) { p -> BudgetCard(p, s.settings, Modifier.padding(bottom = 10.dp)) { nav.navigate(Routes.budgetDetail(p.budget.id)) } }
     val archived = s.budgets.filter { it.budget.isArchived }
@@ -336,7 +340,7 @@ fun BudgetCard(p: BudgetProgress, settings: AppSettings, modifier: Modifier = Mo
     val over = !saving && frac > 1f
     HosCard(modifier, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            EmojiBadge(if (saving) "🐖" else "🧾", if (saving) c.sage else c.terra, 36.dp)
+            IconBadge(if (saving) "savings" else "receipt", if (saving) c.sage else c.terra, 36.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(b.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -358,7 +362,7 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
     item(key = "month") { MonthSwitcher(s.month, vm::shiftMonth) }
     val expenses = s.records.filter { it.txn.type == TxnType.EXPENSE }
     val byCat = expenses.groupBy { it.txn.categoryId }.map { (_, rows) ->
-        Triple(rows.first().catName ?: "Uncategorised", rows.first().catEmoji ?: "📦", rows.first().catColor ?: 10) to
+        Triple(rows.first().catName ?: "Uncategorised", rows.first().catEmoji ?: "other", rows.first().catColor ?: 10) to
             rows.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
     }.sortedByDescending { it.second }
     val total = byCat.sumOf { it.second }
@@ -370,8 +374,8 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
             else Donut(byCat.map { paletteColor(it.first.third) to it.second }, s.settings.money(total))
             byCat.forEach { (cat, amount) ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(paletteColor(cat.third)))
-                    Text("  ${cat.second} ${cat.first}", fontSize = 13.sp, color = HosTheme.colors.text, modifier = Modifier.weight(1f))
+                    Icon(appIcon(cat.second), null, tint = paletteColor(cat.third), modifier = Modifier.size(16.dp))
+                    Text("  ${cat.first}", fontSize = 13.sp, color = HosTheme.colors.text, modifier = Modifier.weight(1f))
                     Text("${(amount * 100 / total)}%", fontSize = 12.sp, color = HosTheme.colors.faint, modifier = Modifier.padding(end = 10.dp))
                     Text(s.settings.money(amount), fontSize = 13.sp, color = HosTheme.colors.text)
                 }

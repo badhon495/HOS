@@ -107,7 +107,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             val goal = goals.firstOrNull { it.id == h.goalId }
             HosCard(padding = 8.dp) {
-                ValueRow("Life goal", goal?.let { "${it.emoji} ${it.title}" } ?: "Choose…", { dialog = "goal" }, HosIcons.Target)
+                ValueRow("Life goal", goal?.title ?: "Choose…", { dialog = "goal" }, HosIcons.Target)
             }
             HosTextField(h.name, { h = h.copy(name = it) }, "Habit name, e.g. Walk 30 minutes")
             HosTextField(h.question, { h = h.copy(question = it) }, "Question for reminders, e.g. Did you walk today?")
@@ -178,7 +178,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
     when (dialog) {
         "goal" -> {
             val active = goals.filter { !it.isArchived }
-            ChoiceDialog("Life goal", active.map { "${it.emoji} ${it.title}" }, active.indexOfFirst { it.id == h.goalId }, { h = h.copy(goalId = active[it].id) }, { dialog = null })
+            ChoiceDialog("Life goal", active.map { it.title }, active.indexOfFirst { it.id == h.goalId }, { h = h.copy(goalId = active[it].id) }, { dialog = null })
         }
         "time" -> MinutePickerDialog(h.reminderMinute ?: 480, { h = h.copy(reminderMinute = it) }, { dialog = null })
         "delete" -> ConfirmDialog("Delete habit?", "All its history is deleted. Linked tasks are kept but unlinked. Archive instead to keep history.", "Delete", {

@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 
 // Lucide-style stroke icons, same treatment as dhikr's NavIcons.kt:
 // 24x24 viewport, 2.75 stroke, round caps/joins, tinted by Icon().
-private fun strokeIcon(name: String, pathData: String, stroke: Float = 2.75f): ImageVector = ImageVector.Builder(
+internal fun strokeIcon(name: String, pathData: String, stroke: Float = 2.75f): ImageVector = ImageVector.Builder(
     name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
 ).apply {
     addPath(
@@ -39,6 +39,8 @@ object HosIcons {
                 "1.9 1.9 0 1 1 0 3.8 1.7 1.7 0 0 0-1.5 1.1",
         )
     }
+    val Eye by lazy { strokeIcon("Eye", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6") }
+    val EyeOff by lazy { strokeIcon("EyeOff", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM4 4l16 16") }
     val Plus by lazy { strokeIcon("Plus", "M12 5v14M5 12h14") }
     val Minus by lazy { strokeIcon("Minus", "M5 12h14") }
     val Check by lazy { strokeIcon("Check", "M5 12.5l4.5 4.5L19 7.5") }

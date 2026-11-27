@@ -262,7 +262,10 @@ private fun HosBottomNav(nav: NavController) {
                     .drawBehind { drawRect(pill) }
                     .clickable(role = Role.Tab) {
                         if (!selected) {
-                            nav.navigate(route) {
+                            // Home is the start entry: pop back to it. A single-top navigate to it swaps the entry
+                            // and leaves Home's lifecycle stopped, so its flows freeze.
+                            if (route == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
+                            else nav.navigate(route) {
                                 popUpTo(nav.graph.findStartDestination().id)
                                 launchSingleTop = true
                             }

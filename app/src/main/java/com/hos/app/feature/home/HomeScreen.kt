@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,28 +47,32 @@ import com.hos.app.core.database.TaskRow
 import com.hos.app.core.database.TxnRow
 import com.hos.app.core.database.TxnType
 import com.hos.app.core.datastore.AppSettings
+import com.hos.app.core.datastore.Keys
+import com.hos.app.core.money.Money
+import com.hos.app.ui.IconAction
 import com.hos.app.core.habits.HabitStats
 import com.hos.app.core.habits.observeStats
 import com.hos.app.core.time.Dates
 import com.hos.app.feature.habits.CheckCell
 import com.hos.app.feature.habits.EntryDialog
 import com.hos.app.feature.tasks.TaskCheckbox
-import com.hos.app.ui.EmojiBadge
+import com.hos.app.ui.IconBadge
 import com.hos.app.ui.EmptyState
-import com.hos.app.ui.HosCard
 import com.hos.app.ui.HosIcons
 import com.hos.app.ui.LocalSnackbar
-import com.hos.app.ui.PillButton
-import com.hos.app.ui.PillStyle
 import com.hos.app.ui.ProgressRing
+import com.hos.app.ui.headingSemantics
 import com.hos.app.ui.SectionTitle
 import com.hos.app.ui.money
 import com.hos.app.ui.paletteColor
 import com.hos.app.ui.revealWhenLoaded
 import com.hos.app.ui.theme.DisplayNumberStyle
+import com.hos.app.ui.theme.CardShape
 import com.hos.app.ui.theme.HosTheme
 import com.hos.app.ui.theme.ListRowShape
 import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -131,6 +139,7 @@ class HomeViewModel(private val app: HosApplication) : ViewModel() {
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
 
+    fun toggleHideBalance(hide: Boolean) = app.applicationScope.launch { app.prefs.set(Keys.hideBalance, hide) }
     fun toggleHabit(id: Long) = app.applicationScope.launch { app.habits.toggle(id, today) }
     fun setEntry(id: Long, value: Int, notes: String) = app.applicationScope.launch { app.habits.setEntry(id, today, value, notes) }
     fun complete(row: TaskRow, onUndo: (() -> Unit) -> Unit) = app.applicationScope.launch {
@@ -156,104 +165,102 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
         modifier = Modifier.fillMaxSize().background(c.bg).revealWhenLoaded(s.isLoaded),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
     ) {
-        item(key = "header") {
-            Column(Modifier.padding(top = 8.dp)) {
-                com.hos.app.ui.ScreenHeader(title = greeting(), subtitle = Dates.relativeDay(vm.today) + " · " + LocalDate.now().let { "${it.dayOfMonth} ${it.month.name.lowercase().replaceFirstChar(Char::uppercase)}" })
-            }
-        }
+        // 1. The day: date + one bar for everything scheduled today
+        item(key = "day") { DayHeader(vm.today, s) }
 
-        // 1. Money
+        // 2. Money: balance on the page itself, the two actions double as this month's totals
         item(key = "money") {
-            HosCard(Modifier.padding(top = 8.dp)) {
-                Text("Balance", fontSize = 13.sp, color = c.dim)
-                Text(s.settings.money(s.totalMinor), style = DisplayNumberStyle, color = c.text, maxLines = 1)
-                Row(Modifier.padding(top = 2.dp)) {
-                    Text("This month  ", fontSize = 12.sp, color = c.faint)
-                    Text("+" + s.settings.money(s.monthIncome), fontSize = 12.sp, color = c.sage, fontWeight = FontWeight.SemiBold)
-                    Text("  ", fontSize = 12.sp)
-                    Text("−" + s.settings.money(s.monthExpense), fontSize = 12.sp, color = c.terra, fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    PillButton("Add", { nav.navigate(Routes.txn(type = TxnType.INCOME)) }, Modifier.weight(1f), PillStyle.TONAL, HosIcons.Plus)
-                    PillButton("Spend", { nav.navigate(Routes.txn(type = TxnType.EXPENSE)) }, Modifier.weight(1f), PillStyle.TERRA, HosIcons.Minus)
-                }
-                if (s.recent.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    s.recent.forEach { row -> TxnLine(row, s.settings) { nav.navigate(Routes.txn(id = row.txn.id)) } }
-                }
-                Text(
-                    "See all", fontSize = 13.sp, color = c.sage, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.align(Alignment.End).clip(ListRowShape).clickable(role = Role.Button) { nav.navigate(Routes.BUDGET) { launchSingleTop = true } }.padding(8.dp),
-                )
-            }
-        }
-
-        // 2. Task progress
-        item(key = "taskStat") {
-            val total = s.tasksDone + s.tasksLeft
-            HosCard(Modifier.padding(top = 12.dp), onClick = { nav.navigate(Routes.TASKS) { launchSingleTop = true } }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ProgressRing(if (total == 0) 0f else s.tasksDone / total.toFloat(), size = 52.dp, label = "${s.tasksDone} of $total tasks done") {
-                        Text("${s.tasksDone}", fontWeight = FontWeight.SemiBold, color = c.text)
+            val month = LocalDate.ofEpochDay(vm.today).month.getDisplayName(TextStyle.FULL, Locale.getDefault())
+            // One framed block: balance on top, the two action tiles nested inside with a smaller radius.
+            Column(Modifier.padding(top = 24.dp).fillMaxWidth().clip(CardShape).background(c.card).padding(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 10.dp, bottom = 14.dp)) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(c.sageSoft), contentAlignment = Alignment.Center) {
+                        Icon(HosIcons.Wallet, null, tint = c.sage, modifier = Modifier.size(22.dp))
                     }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Tasks today", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                        Text("${s.tasksDone} done · ${s.tasksLeft} left", fontSize = 13.sp, color = c.dim)
-                    }
-                    Icon(HosIcons.ChevronRight, null, tint = c.faint)
-                }
-            }
-        }
-
-        // 3. Top 5 tasks
-        item(key = "taskTitle") { SectionTitle("Top tasks", action = "New", onAction = { nav.navigate(Routes.taskEdit()) }) }
-        if (s.topTasks.isEmpty()) {
-            item(key = "taskEmpty") { Text("Nothing due today. Enjoy it.", color = c.faint, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)) }
-        }
-        s.topTasks.forEach { row ->
-            item(key = "task-${row.task.id}") {
-                HomeTaskRow(row, vm.today,
-                    onCheck = { vm.complete(row) { undo -> snackbar?.show("Task completed", "Undo", undo) } },
-                    onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) })
-            }
-        }
-
-        // 4. Habit stats
-        item(key = "habitStat") {
-            HosCard(Modifier.padding(top = 18.dp), onClick = { nav.navigate(Routes.HABITS) { launchSingleTop = true } }) {
-                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    Stat("${s.habitsDone}/${s.habitsDue}", "done today")
-                    Stat("${(s.avgScore * 100).toInt()}%", "avg strength")
-                    Stat("${s.bestStreak}", "best streak")
-                }
-            }
-        }
-
-        // 5. Top 5 habits
-        item(key = "habitTitle") { SectionTitle("Today's habits", action = "All", onAction = { nav.navigate(Routes.HABITS) { launchSingleTop = true } }) }
-        if (!s.hasHabits) {
-            item(key = "habitEmpty") {
-                EmptyState("🌱", "No habits yet", "Habits live under a life goal. Start with what matters to you.", action = "Create a goal",
-                    onAction = { nav.navigate(Routes.goalEdit(thenHabit = true)) })
-            }
-        }
-        s.topHabits.forEach { st ->
-            item(key = "habit-${st.habit.id}") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(ListRowShape).background(c.card)
-                        .clickable { nav.navigate(Routes.habitDetail(st.habit.id)) }.padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    ProgressRing(st.scoreToday.toFloat(), size = 30.dp, stroke = 4.dp, color = paletteColor(st.habit.color), label = "Strength ${(st.scoreToday * 100).toInt()}%")
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(st.habit.name, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (st.currentStreak > 1) Text("${st.currentStreak} day streak", fontSize = 12.sp, color = c.faint)
+                        Text("Total balance", fontSize = 13.sp, color = c.dim)
+                        Text(
+                            if (s.settings.hideBalance) Money.format(0, s.settings.currencySymbol, s.settings.symbolAfter, hide = true) else s.settings.money(s.totalMinor),
+                            style = DisplayNumberStyle.copy(fontSize = 30.sp), color = c.text, maxLines = 1,
+                        )
                     }
-                    CheckCell(st, vm.today, onToggle = { vm.toggleHabit(st.habit.id) }, onOpenEntry = { entryFor = st }, size = 40.dp)
+                    IconAction(
+                        if (s.settings.hideBalance) HosIcons.EyeOff else HosIcons.Eye,
+                        if (s.settings.hideBalance) "Show balance" else "Hide balance",
+                        tint = c.dim,
+                    ) { vm.toggleHideBalance(!s.settings.hideBalance) }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MoneyTile("Add", HosIcons.Plus, s.settings.money(s.monthIncome), "earned in $month", c.sageSoft, c.sage, Modifier.weight(1f)) {
+                        nav.navigate(Routes.txn(type = TxnType.INCOME))
+                    }
+                    MoneyTile("Spend", HosIcons.Minus, s.settings.money(s.monthExpense), "spent in $month", c.terraSoft, c.terra, Modifier.weight(1f)) {
+                        nav.navigate(Routes.txn(type = TxnType.EXPENSE))
+                    }
+                }
+            }
+        }
+        if (s.recent.isNotEmpty()) {
+            item(key = "recentTitle") {
+                SectionTitle("Recent transactions", Modifier.padding(top = 10.dp), action = "See all", onAction = { nav.navigate(Routes.BUDGET) { launchSingleTop = true } })
+            }
+            item(key = "recent") {
+                Group {
+                    s.recent.forEach { row ->
+                        Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) { TxnLine(row, s.settings) { nav.navigate(Routes.txn(id = row.txn.id)) } }
+                    }
+                }
+            }
+        }
+
+        // 3. Tasks
+        item(key = "taskTitle") {
+            SectionTitle("Tasks", Modifier.padding(top = 10.dp), action = "New task", onAction = { nav.navigate(Routes.taskEdit()) })
+        }
+        item(key = "tasks") {
+            Group {
+                if (s.topTasks.isEmpty()) {
+                    Text("Nothing due today.", color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
+                }
+                s.topTasks.forEachIndexed { i, row ->
+                    if (i > 0) Divider()
+                    HomeTaskRow(row, vm.today,
+                        onCheck = { vm.complete(row) { undo -> snackbar?.show("Task completed", "Undo", undo) } },
+                        onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) })
+                }
+                if (s.tasksLeft > s.topTasks.size) {
+                    Divider()
+                    GroupLink("${s.tasksLeft - s.topTasks.size} more today") { nav.navigate(Routes.TASKS) { launchSingleTop = true } }
+                }
+            }
+        }
+
+        // 4. Habits
+        item(key = "habitTitle") {
+            SectionTitle("Habits", Modifier.padding(top = 10.dp), action = "All habits", onAction = { nav.navigate(Routes.HABITS) { launchSingleTop = true } })
+        }
+        if (!s.hasHabits) {
+            item(key = "habitEmpty") {
+                EmptyState("growth", "No habits yet", "Habits live under a life goal. Start with what matters to you.", action = "Create a goal",
+                    onAction = { nav.navigate(Routes.goalEdit(thenHabit = true)) })
+            }
+        } else {
+            item(key = "habits") {
+                Group {
+                    if (s.topHabits.isEmpty()) {
+                        Text("No habits due today.", color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
+                    }
+                    s.topHabits.forEachIndexed { i, st ->
+                        if (i > 0) Divider()
+                        HomeHabitRow(st, vm.today, onOpen = { nav.navigate(Routes.habitDetail(st.habit.id)) },
+                            onToggle = { vm.toggleHabit(st.habit.id) }, onOpenEntry = { entryFor = st })
+                    }
+                }
+                Text(
+                    "Average strength ${(s.avgScore * 100).toInt()}%" + if (s.bestStreak > 1) ", best streak ${s.bestStreak} days" else "",
+                    fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 18.dp, top = 8.dp),
+                )
             }
         }
     }
@@ -263,18 +270,88 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
     }
 }
 
-private fun greeting(): String = when (java.time.LocalTime.now().hour) {
-    in 5..11 -> "Good morning"
-    in 12..16 -> "Good afternoon"
-    else -> "Good evening"
+@Composable
+private fun DayHeader(today: Long, s: HomeUiState) {
+    val c = HosTheme.colors
+    val date = LocalDate.ofEpochDay(today)
+    val done = s.tasksDone + s.habitsDone
+    val total = done + s.tasksLeft + (s.habitsDue - s.habitsDone)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 20.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()), fontSize = 15.sp, color = c.dim)
+            Text(
+                "${date.dayOfMonth} ${date.month.getDisplayName(TextStyle.FULL, Locale.getDefault())}",
+                style = DisplayNumberStyle.copy(fontSize = 34.sp), color = c.text, modifier = Modifier.headingSemantics(),
+            )
+            Text(
+                when {
+                    total == 0 -> "Nothing scheduled today"
+                    done == total -> "All $total done today"
+                    else -> "$done of $total done today"
+                },
+                fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        ProgressRing(if (total == 0) 0f else done / total.toFloat(), size = 76.dp, stroke = 7.dp, label = "$done of $total done today") {
+            Text("$done/$total", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        }
+    }
+}
+
+/** Tinted action tile: tap to record, shows this month's total for that side. */
+@Composable
+private fun MoneyTile(action: String, icon: ImageVector, amount: String, caption: String, bg: Color, accent: Color, modifier: Modifier, onClick: () -> Unit) {
+    val c = HosTheme.colors
+    Column(
+        modifier.clip(ListRowShape).background(bg).clickable(role = Role.Button, onClickLabel = "$action money", onClick = onClick).padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(30.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = c.bg, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(action, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(amount, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(caption, fontSize = 12.sp, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** One rounded container holding a list of rows separated by hairlines. */
+@Composable
+private fun Group(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(CardShape).background(HosTheme.colors.card), content = content)
 }
 
 @Composable
-private fun Stat(value: String, label: String) {
+private fun Divider() {
+    Box(Modifier.fillMaxWidth().padding(start = 60.dp).height(1.dp).background(HosTheme.colors.line))
+}
+
+@Composable
+private fun GroupLink(text: String, onClick: () -> Unit) {
+    Text(
+        text, fontSize = 14.sp, color = HosTheme.colors.sage, fontWeight = FontWeight.Medium,
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+    )
+}
+
+@Composable
+private fun HomeHabitRow(st: HabitStats, today: Long, onOpen: () -> Unit, onToggle: () -> Unit, onOpenEntry: () -> Unit) {
     val c = HosTheme.colors
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-        Text(label, fontSize = 12.sp, color = c.dim)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+    ) {
+        ProgressRing(st.scoreToday.toFloat(), size = 34.dp, stroke = 4.dp, color = paletteColor(st.habit.color), label = "Strength ${(st.scoreToday * 100).toInt()}%")
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(st.habit.name, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (st.currentStreak > 1) Text("${st.currentStreak} day streak", fontSize = 12.sp, color = c.faint)
+        }
+        CheckCell(st, today, onToggle = onToggle, onOpenEntry = onOpenEntry, size = 40.dp)
     }
 }
 
@@ -286,7 +363,7 @@ fun TxnLine(row: TxnRow, settings: AppSettings, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clip(ListRowShape).clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 2.dp),
     ) {
-        EmojiBadge(if (t.type == TxnType.TRANSFER) "🔁" else row.catEmoji ?: "💸", paletteColor(row.catColor ?: 10), size = 36.dp)
+        IconBadge(if (t.type == TxnType.TRANSFER) "transfer" else row.catEmoji ?: "other", paletteColor(row.catColor ?: 10), size = 36.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(t.title.ifBlank { if (t.type == TxnType.TRANSFER) "Transfer" else row.catName ?: "Uncategorised" }, fontSize = 14.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -308,21 +385,17 @@ fun TxnLine(row: TxnRow, settings: AppSettings, onClick: () -> Unit) {
 private fun HomeTaskRow(row: TaskRow, today: Long, onCheck: () -> Unit, onOpen: () -> Unit) {
     val c = HosTheme.colors
     val t = row.task
+    val overdue = t.dueEpochDay != null && t.dueEpochDay < today
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(ListRowShape).background(c.card).clickable(onClick = onOpen).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
     ) {
         TaskCheckbox(t.priority, false, onCheck)
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f)) {
             Text(t.title, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val meta = listOfNotNull(
-                t.dueEpochDay?.takeIf { it < today }?.let { "Overdue" },
-                t.dueMinute?.let { Dates.time(it) },
-                row.habitName,
-            ).joinToString(" · ")
-            if (meta.isNotEmpty()) Text(meta, fontSize = 12.sp, color = if (t.dueEpochDay != null && t.dueEpochDay < today) c.terra else c.faint, maxLines = 1)
+            val meta = listOfNotNull(if (overdue) "Overdue" else null, t.dueMinute?.let { Dates.time(it) }, row.habitName).joinToString(", ")
+            if (meta.isNotEmpty()) Text(meta, fontSize = 12.sp, color = if (overdue) c.terra else c.faint, maxLines = 1)
         }
-        Box(Modifier.size(8.dp).clip(CircleShape))
     }
 }

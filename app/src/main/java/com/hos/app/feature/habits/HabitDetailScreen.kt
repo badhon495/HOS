@@ -81,7 +81,7 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
 
     LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
         item {
-            ScreenHeader(h.name, subtitle = listOfNotNull(goal?.let { "${it.emoji} ${it.title}" }, HabitMath.frequencyLabel(h.freqNum, h.freqDen)).joinToString(" · "), onBack = { nav.popBackStack() }) {
+            ScreenHeader(h.name, subtitle = listOfNotNull(goal?.title, HabitMath.frequencyLabel(h.freqNum, h.freqDen)).joinToString(" · "), onBack = { nav.popBackStack() }) {
                 IconAction(HosIcons.Edit, "Edit habit") { nav.navigate(Routes.habitEdit(id = h.id)) }
             }
         }

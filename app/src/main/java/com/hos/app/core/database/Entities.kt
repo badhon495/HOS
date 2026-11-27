@@ -17,7 +17,7 @@ object TxnType { const val EXPENSE = 0; const val INCOME = 1; const val TRANSFER
 data class Wallet(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    val emoji: String = "👛",
+    val emoji: String = "wallet", // AppIcons key
     val color: Int = 0,
     val currency: String = "BDT",
     /** Manual conversion rate: 1 unit of this wallet's currency in the main currency. */
@@ -125,7 +125,7 @@ data class LifeGoal(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val title: String,
     val why: String = "",
-    val emoji: String = "🎯",
+    val emoji: String = "target", // AppIcons key
     val color: Int = 0,
     val targetEpochDay: Long? = null,
     val isArchived: Boolean = false,
@@ -193,7 +193,7 @@ data class HabitEntry(
 data class TaskList(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    val emoji: String = "📋",
+    val emoji: String = "list", // AppIcons key
     val color: Int = 0,
     val sortOrder: Int = 0,
 )

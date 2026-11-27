@@ -1,5 +1,6 @@
 package com.hos.app.feature.budget
 
+import com.hos.app.ui.appIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,8 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -79,6 +90,10 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
 
     var type by remember { mutableStateOf(presetType) }
     var expr by remember { mutableStateOf("") }
+    val amountFocus = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    // New record: open straight into the amount with the system keyboard up.
+    LaunchedEffect(Unit) { if (id == 0L) amountFocus.requestFocus() }
     var walletId by remember { mutableStateOf(0L) }
     var toWalletId by remember { mutableStateOf<Long?>(null) }
     var toAmount by remember { mutableStateOf("") }
@@ -145,24 +160,43 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
         Segmented(listOf("Expense", "Income", "Transfer"), type, { type = it; categoryId = null }, Modifier.padding(horizontal = 16.dp))
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Text(
-                (if (type == TxnType.EXPENSE) "−" else if (type == TxnType.INCOME) "+" else "") + settings.currencySymbol + (expr.ifEmpty { "0" }),
-                style = DisplayNumberStyle, color = when (type) { TxnType.EXPENSE -> c.terra; TxnType.INCOME -> c.sage; else -> c.text },
-                textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-            )
-            if (amount != null && expr.any { it in "+−×÷" }) {
+            // System keyboard; ASCII + - * / still work for quick sums on keyboards that have them.
+            val amountColor = when (type) { TxnType.EXPENSE -> c.terra; TxnType.INCOME -> c.sage; else -> c.text }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                Text(
+                    (if (type == TxnType.EXPENSE) "−" else if (type == TxnType.INCOME) "+" else "") + settings.currencySymbol,
+                    style = DisplayNumberStyle, color = amountColor,
+                )
+                BasicTextField(
+                    value = expr,
+                    onValueChange = { v -> expr = v.filter { it.isDigit() || it in ".+-*/" }.take(18) },
+                    textStyle = DisplayNumberStyle.copy(color = amountColor, textAlign = TextAlign.End),
+                    singleLine = true,
+                    cursorBrush = SolidColor(amountColor),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                    modifier = Modifier.weight(1f).focusRequester(amountFocus).semantics { contentDescription = "Amount" },
+                    decorationBox = { inner ->
+                        Box(contentAlignment = Alignment.CenterEnd) {
+                            if (expr.isEmpty()) Text("0", style = DisplayNumberStyle, color = c.faint)
+                            inner()
+                        }
+                    },
+                )
+            }
+            if (amount != null && expr.any { it in "+-*/" }) {
                 Text("= ${Money.format(amountMinor, settings.currencySymbol, settings.symbolAfter)}", color = c.dim, fontSize = 14.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
             }
 
             Text(if (type == TxnType.TRANSFER) "From" else "Wallet", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(activeWallets, key = { it.wallet.id }) { w -> HosChip("${w.wallet.emoji} ${w.wallet.name}", w.wallet.id == walletId, { walletId = w.wallet.id }) }
+                items(activeWallets, key = { it.wallet.id }) { w -> HosChip(w.wallet.name, w.wallet.id == walletId, { walletId = w.wallet.id }, icon = w.wallet.emoji) }
             }
             if (type == TxnType.TRANSFER) {
                 Text("To", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(activeWallets.filter { it.wallet.id != walletId }, key = { it.wallet.id }) { w ->
-                        HosChip("${w.wallet.emoji} ${w.wallet.name}", w.wallet.id == toWalletId, { toWalletId = w.wallet.id })
+                        HosChip(w.wallet.name, w.wallet.id == toWalletId, { toWalletId = w.wallet.id }, icon = w.wallet.emoji)
                     }
                 }
                 if (crossCurrency) HosTextField(toAmount, { toAmount = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Amount received (${toWallet!!.currency})",
@@ -183,17 +217,6 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
             Spacer(Modifier.height(12.dp))
         }
 
-        Keypad(
-            onKey = { k ->
-                expr = when (k) {
-                    "⌫" -> expr.dropLast(1)
-                    "C" -> ""
-                    "+", "−", "×", "÷" -> if (expr.isEmpty()) expr else if (expr.last() in "+−×÷") expr.dropLast(1) + k else expr + k
-                    "." -> if (expr.takeLastWhile { it.isDigit() || it == '.' }.contains('.')) expr else expr + if (expr.isEmpty() || expr.last() in "+−×÷") "0." else "."
-                    else -> if (expr.takeLastWhile { it.isDigit() || it == '.' }.substringAfter('.', "").length >= 2 && expr.takeLastWhile { it.isDigit() || it == '.' }.contains('.')) expr else (expr + k).take(18)
-                }
-            },
-        )
         PillButton(
             if (existing == null) "Save" else "Update", {
                 if (!valid && amountMinor > 0 && type == TxnType.TRANSFER) snackbar?.show("Pick a different wallet to transfer to")
@@ -229,7 +252,7 @@ private fun CategoryGrid(cats: List<Category>, selected: Long?, onPick: (Long) -
                             .background(if (sel) paletteColor(cat.color).copy(alpha = 0.25f) else c.card)
                             .clickable(role = Role.RadioButton) { onPick(cat.id) }.padding(vertical = 8.dp),
                     ) {
-                        Text(cat.emoji, fontSize = 20.sp)
+                        Icon(appIcon(cat.emoji), null, tint = paletteColor(cat.color), modifier = Modifier.size(22.dp))
                         Text(cat.name, fontSize = 11.sp, color = if (sel) c.text else c.dim, maxLines = 1, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
@@ -239,35 +262,3 @@ private fun CategoryGrid(cats: List<Category>, selected: Long?, onPick: (Long) -
     }
 }
 
-/** oinkoin-style calculator keypad. */
-@Composable
-private fun Keypad(onKey: (String) -> Unit) {
-    val c = HosTheme.colors
-    val haptic = LocalHapticFeedback.current
-    val rows = listOf(
-        listOf("7", "8", "9", "÷"),
-        listOf("4", "5", "6", "×"),
-        listOf("1", "2", "3", "−"),
-        listOf(".", "0", "⌫", "+"),
-    )
-    Column(Modifier.fillMaxWidth().background(c.surface).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        rows.forEach { r ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                r.forEach { k ->
-                    val op = k in "÷×−+"
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(16.dp))
-                            .background(if (op) c.sageSoft else c.card)
-                            .clickable(role = Role.Button, onClickLabel = if (k == "⌫") "Delete" else k) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onKey(k)
-                            },
-                    ) {
-                        if (k == "⌫") Icon(HosIcons.Backspace, "Delete", tint = c.text)
-                        else Text(k, fontSize = 20.sp, color = c.text, fontWeight = if (op) FontWeight.SemiBold else FontWeight.Normal)
-                    }
-                }
-            }
-        }
-    }
-}

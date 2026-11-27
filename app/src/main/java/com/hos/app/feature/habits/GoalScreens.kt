@@ -39,8 +39,8 @@ import com.hos.app.core.time.Dates
 import com.hos.app.ui.ColorPicker
 import com.hos.app.ui.ConfirmDialog
 import com.hos.app.ui.DayPickerDialog
-import com.hos.app.ui.EmojiBadge
-import com.hos.app.ui.EmojiPicker
+import com.hos.app.ui.IconBadge
+import com.hos.app.ui.IconPicker
 import com.hos.app.ui.EmptyState
 import com.hos.app.ui.HosCard
 import com.hos.app.ui.HosChip
@@ -73,7 +73,7 @@ fun GoalsScreen(app: HosApplication, nav: NavController) {
         }
         LazyColumn(contentPadding = PaddingValues(16.dp)) {
             if (goals.isEmpty()) {
-                item { EmptyState("🎯", "No life goals yet", "A goal is the reason behind your habits.", action = "New goal", onAction = { nav.navigate(Routes.goalEdit()) }) }
+                item { EmptyState("target", "No life goals yet", "A goal is the reason behind your habits.", action = "New goal", onAction = { nav.navigate(Routes.goalEdit()) }) }
             }
             items(goals, key = { it.id }) { g ->
                 val hs = stats.filter { it.habit.goalId == g.id }
@@ -82,7 +82,7 @@ fun GoalsScreen(app: HosApplication, nav: NavController) {
                 val avg = if (hs.isEmpty()) 0.0 else hs.sumOf { it.scoreToday } / hs.size
                 HosCard(Modifier.padding(bottom = 10.dp), onClick = { nav.navigate(Routes.goalEdit(g.id)) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        EmojiBadge(g.emoji, paletteColor(g.color), 44.dp)
+                        IconBadge(g.emoji, paletteColor(g.color), 44.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(g.title + if (g.isArchived) " (archived)" else "", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
@@ -135,7 +135,7 @@ fun GoalEditorScreen(app: HosApplication, id: Long, thenHabit: Boolean, nav: Nav
             HosTextField(goal.title, { goal = goal.copy(title = it) }, "Goal, e.g. Be healthy and strong")
             HosTextField(goal.why, { goal = goal.copy(why = it) }, "Why does it matter?", singleLine = false)
             SectionTitle("Icon")
-            EmojiPicker(goal.emoji) { goal = goal.copy(emoji = it) }
+            IconPicker(goal.emoji) { goal = goal.copy(emoji = it) }
             SectionTitle("Colour")
             ColorPicker(goal.color) { goal = goal.copy(color = it) }
             SectionTitle("Target date")
