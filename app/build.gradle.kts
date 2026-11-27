@@ -10,7 +10,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.hos.app"
+        applicationId = "com.badhon495.hos"
         // 26 (not dhikr's 24) so java.time is available without desugaring.
         minSdk = 26
         targetSdk = 37

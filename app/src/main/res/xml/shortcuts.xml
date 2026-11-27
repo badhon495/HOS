@@ -4,7 +4,7 @@
         android:icon="@drawable/ic_stat_notify"
         android:shortcutShortLabel="@string/shortcut_spend">
         <intent android:action="android.intent.action.VIEW"
-            android:targetPackage="com.hos.app"
+            android:targetPackage="com.badhon495.hos"
             android:targetClass="com.hos.app.MainActivity">
             <extra android:name="open" android:value="spend" />
         </intent>
@@ -13,7 +13,7 @@
         android:icon="@drawable/ic_stat_notify"
         android:shortcutShortLabel="@string/shortcut_task">
         <intent android:action="android.intent.action.VIEW"
-            android:targetPackage="com.hos.app"
+            android:targetPackage="com.badhon495.hos"
             android:targetClass="com.hos.app.MainActivity">
             <extra android:name="open" android:value="task" />
         </intent>
