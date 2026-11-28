@@ -1,5 +1,7 @@
 package com.hos.app.feature.settings
 
+import com.hos.app.core.i18n.tr
+
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -55,6 +57,9 @@ import com.hos.app.ui.PillButton
 import com.hos.app.ui.PillStyle
 import com.hos.app.ui.ScreenHeader
 import com.hos.app.ui.SwitchRow
+import com.hos.app.MainActivity
+import com.hos.app.core.security.AppLock
+import com.hos.app.core.i18n.I18n
 import com.hos.app.ui.ValueRow
 import com.hos.app.ui.headingSemantics
 import com.hos.app.ui.minTapTarget
@@ -63,8 +68,10 @@ import com.hos.app.ui.theme.ListRowShape
 import com.hos.app.ui.theme.supportsDynamicColor
 import java.time.DayOfWeek
 import java.time.format.TextStyle
-import java.util.Locale
 import kotlinx.coroutines.launch
+
+private val languages = listOf(I18n.SYSTEM, I18n.ENGLISH, I18n.BANGLA)
+private val languageNames get() = listOf(tr("Phone language"), "English", "বাংলা")
 
 @Composable
 fun SettingsScreen(app: HosApplication, nav: NavController) {
@@ -81,96 +88,118 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
     val exportJson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch {
             runCatching { app.backup.exportTo(uri) }
-                .onSuccess { app.prefs.set(Keys.lastBackupAt, System.currentTimeMillis()); snackbar?.show("Backup saved") }
-                .onFailure { snackbar?.show("Backup failed: ${it.message}") }
+                .onSuccess { app.prefs.set(Keys.lastBackupAt, System.currentTimeMillis()); snackbar?.show(tr("Backup saved")) }
+                .onFailure { snackbar?.show(tr("Backup failed: {0}", it.message)) }
         }
     }
     val importJson = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
-            runCatching { app.backup.readFrom(uri) }.onSuccess { pendingRestore = it }.onFailure { snackbar?.show(it.message ?: "Could not read file") }
+            runCatching { app.backup.readFrom(uri) }.onSuccess { pendingRestore = it }.onFailure { snackbar?.show(it.message ?: tr("Could not read file")) }
         }
     }
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if (uri != null) scope.launch { runCatching { app.backup.exportCsv(uri) }.onSuccess { snackbar?.show("CSV exported") }.onFailure { snackbar?.show("Export failed") } }
+        if (uri != null) scope.launch { runCatching { app.backup.exportCsv(uri) }.onSuccess { snackbar?.show(tr("CSV exported")) }.onFailure { snackbar?.show(tr("Export failed")) } }
     }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        ScreenHeader("Settings")
+        ScreenHeader(tr("Settings"))
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Section("Appearance", open == "appearance", { open = if (open == "appearance") "" else "appearance" }) {
-                ValueRow("Theme", when (s.themeMode) { ThemeMode.SYSTEM -> "System"; ThemeMode.LIGHT -> "Light"; ThemeMode.DARK -> "Dark"; ThemeMode.AUTO_TIME -> "By time of day" }, { dialog = "theme" })
+            Section(tr("Appearance"), open == "appearance", { open = if (open == "appearance") "" else "appearance" }) {
+                ValueRow(tr("Language"), languageNames[languages.indexOf(I18n.saved(context))], { dialog = "lang" })
+                ValueRow(tr("Theme"), when (s.themeMode) { ThemeMode.SYSTEM -> tr("System"); ThemeMode.LIGHT -> tr("Light"); ThemeMode.DARK -> tr("Dark"); ThemeMode.AUTO_TIME -> tr("By time of day") }, { dialog = "theme" })
                 if (s.themeMode == ThemeMode.AUTO_TIME) {
-                    ValueRow("Light from", Dates.time(s.autoLightStart), { dialog = "light" })
-                    ValueRow("Dark from", Dates.time(s.autoDarkStart), { dialog = "dark" })
+                    ValueRow(tr("Light from"), Dates.time(s.autoLightStart), { dialog = "light" })
+                    ValueRow(tr("Dark from"), Dates.time(s.autoDarkStart), { dialog = "dark" })
                 }
-                if (supportsDynamicColor()) SwitchRow("Wallpaper colours", s.dynamicColor, { set(Keys.dynamicColor, it) }, "Material You")
-                SwitchRow("High contrast", s.highContrast, { set(Keys.highContrast, it) })
-                SwitchRow("Stronger borders", s.strongBorders, { set(Keys.strongBorders, it) })
-                SwitchRow("Reduce motion", s.reducedMotion, { set(Keys.reducedMotion, it) })
+                if (supportsDynamicColor()) SwitchRow(tr("Wallpaper colours"), s.dynamicColor, { set(Keys.dynamicColor, it) }, tr("Material You"))
+                SwitchRow(tr("High contrast"), s.highContrast, { set(Keys.highContrast, it) })
+                SwitchRow(tr("Stronger borders"), s.strongBorders, { set(Keys.strongBorders, it) })
+                SwitchRow(tr("Reduce motion"), s.reducedMotion, { set(Keys.reducedMotion, it) })
             }
-            Section("Money", open == "money", { open = if (open == "money") "" else "money" }) {
-                HosTextField(s.currencySymbol, { if (it.isNotBlank()) set(Keys.currencySymbol, it.take(4)) }, "Currency symbol")
-                SwitchRow("Symbol after amount", s.symbolAfter, { set(Keys.symbolAfter, it) }, "100 ৳ instead of ৳100")
-                SwitchRow("Privacy mode", s.privacyMode, { set(Keys.privacyMode, it) }, "Hide amounts")
+            Section(tr("Money"), open == "money", { open = if (open == "money") "" else "money" }) {
+                HosTextField(s.currencySymbol, { if (it.isNotBlank()) set(Keys.currencySymbol, it.take(4)) }, tr("Currency symbol"))
+                SwitchRow(tr("Symbol after amount"), s.symbolAfter, { set(Keys.symbolAfter, it) }, tr("100 ৳ instead of ৳100"))
+                SwitchRow(tr("Privacy mode"), s.privacyMode, { set(Keys.privacyMode, it) }, tr("Hide amounts"))
                 ValueRow("Wallets", "Manage", { nav.navigate(Routes.WALLETS) }, HosIcons.Wallet)
                 ValueRow("Categories", "Manage", { nav.navigate(Routes.CATEGORIES) }, HosIcons.Grid)
                 ValueRow("Recurring records", "Manage", { nav.navigate(Routes.RECURRING) }, HosIcons.Repeat)
             }
-            Section("Habits", open == "habits", { open = if (open == "habits") "" else "habits" }) {
-                ValueRow("First day of week", DayOfWeek.of(s.firstDayOfWeek).getDisplayName(TextStyle.FULL, Locale.US), { dialog = "week" })
-                SwitchRow("Allow skip days", s.skipEnabled, { set(Keys.skipEnabled, it) }, "Skipped days don't break streaks")
+            Section(tr("Habits"), open == "habits", { open = if (open == "habits") "" else "habits" }) {
+                ValueRow(tr("First day of week"), DayOfWeek.of(s.firstDayOfWeek).getDisplayName(TextStyle.FULL, I18n.locale), { dialog = "week" })
+                SwitchRow(tr("Allow skip days"), s.skipEnabled, { set(Keys.skipEnabled, it) }, tr("Skipped days don't break streaks"))
                 ValueRow("Life goals", "Manage", { nav.navigate(Routes.GOALS) }, HosIcons.Target)
             }
-            Section("Notifications", open == "notif", { open = if (open == "notif") "" else "notif" }) {
+            Section(tr("Privacy & lock"), open == "lock", { open = if (open == "lock") "" else "lock" }) {
+                SwitchRow(tr("App lock"), s.appLock, { on ->
+                    when {
+                        !on -> set(Keys.appLock, false)
+                        !AppLock.isAvailable(context) -> snackbar?.show(tr("Set a screen lock on your phone first"))
+                        // Prove the unlock works before turning it on, so nobody locks themselves out.
+                        else -> (context as? MainActivity)?.let { act ->
+                            AppLock.authenticate(act, tr("Turn on app lock")) { act.markUnlocked(); set(Keys.appLock, true) }
+                        }
+                    }
+                }, tr("Fingerprint, face or phone PIN to open HOS"))
+            }
+            Section(tr("Notifications"), open == "notif", { open = if (open == "notif") "" else "notif" }) {
                 if (!Reminders.canPost(context)) {
-                    Text("Notifications are off for HOS.", color = c.terra, fontSize = 13.sp)
-                    PillButton("Allow notifications", {
+                    Text(tr("Notifications are off for HOS."), color = c.terra, fontSize = 13.sp)
+                    PillButton(tr("Allow notifications"), {
                         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                         else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                     }, Modifier.padding(vertical = 8.dp), PillStyle.TONAL)
                 }
-                SwitchRow("Habit reminders", s.habitReminders, { set(Keys.habitReminders, it) })
-                SwitchRow("Task reminders", s.taskReminders, { set(Keys.taskReminders, it) })
-                SwitchRow("Budget alerts", s.budgetAlerts, { set(Keys.budgetAlerts, it) })
+                SwitchRow(tr("Habit reminders"), s.habitReminders, { set(Keys.habitReminders, it) })
+                SwitchRow(tr("Task reminders"), s.taskReminders, { set(Keys.taskReminders, it) })
+                SwitchRow(tr("Budget alerts"), s.budgetAlerts, { set(Keys.budgetAlerts, it) })
+                SwitchRow(tr("Bill reminders"), s.billReminders, { set(Keys.billReminders, it) }, tr("The day before a recurring expense"))
+                SwitchRow(tr("Weekly review"), s.weeklyReview, {
+                    set(Keys.weeklyReview, it)
+                    Reminders.scheduleReview(context, s.firstDayOfWeek, it)
+                }, tr("Evening before your week starts"))
             }
-            Section("Backup & data", open == "data", { open = if (open == "data") "" else "data" },
-                description = if (s.lastBackupAt > 0) "Last backup ${Dates.relativeDay(Dates.dayOf(s.lastBackupAt))}" else "Never backed up") {
+            Section(tr("Backup & data"), open == "data", { open = if (open == "data") "" else "data" },
+                description = if (s.lastBackupAt > 0) tr("Last backup {0}", Dates.relativeDay(Dates.dayOf(s.lastBackupAt))) else tr("Never backed up")) {
                 PillButton("Export backup (JSON)", { exportJson.launch("hos-backup-${Dates.date(Dates.today())}.json") }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.TONAL)
-                PillButton("Restore from backup", { importJson.launch(arrayOf("application/json", "*/*")) }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
+                PillButton(tr("Restore from backup"), { importJson.launch(arrayOf("application/json", "*/*")) }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
                 PillButton("Export CSV (zip)", { exportCsv.launch("hos-export-${Dates.date(Dates.today())}.zip") }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
-                SwitchRow("Daily auto-backup", s.autoBackup, { set(Keys.autoBackup, it) }, "Keeps 7 days in ${app.backup.autoBackupDir()}")
-                PillButton("Delete all data", { dialog = "wipe" }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.TERRA)
+                SwitchRow(tr("Daily auto-backup"), s.autoBackup, { set(Keys.autoBackup, it) }, "Keeps 7 days in ${app.backup.autoBackupDir()}")
+                PillButton(tr("Delete all data"), { dialog = "wipe" }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.TERRA)
             }
-            Section("About", open == "about", { open = if (open == "about") "" else "about" }) {
-                Text("HOS · budget, habits and tasks in one calm place.\nOffline. No account. No ads. Your data stays on this device.", color = c.dim, fontSize = 13.sp)
-                Text("Version ${com.hos.app.BuildConfig.VERSION_NAME}", color = c.faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            Section(tr("About"), open == "about", { open = if (open == "about") "" else "about" }) {
+                Text(tr("HOS · budget, habits and tasks in one calm place.\nOffline. No account. No ads. Your data stays on this device."), color = c.dim, fontSize = 13.sp)
+                Text(tr("Version {0}", com.hos.app.BuildConfig.VERSION_NAME), color = c.faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
     }
 
     when (dialog) {
-        "theme" -> ChoiceDialog("Theme", listOf("System", "Light", "Dark", "By time of day"), s.themeMode.ordinal, { set(Keys.themeMode, ThemeMode.entries[it].name) }, { dialog = null })
+        "lang" -> ChoiceDialog(tr("Language"), languageNames, languages.indexOf(I18n.saved(context)), { i ->
+            I18n.save(context, languages[i])
+            (context as? android.app.Activity)?.recreate()
+        }, { dialog = null })
+        "theme" -> ChoiceDialog(tr("Theme"), listOf(tr("System"), tr("Light"), tr("Dark"), tr("By time of day")), s.themeMode.ordinal, { set(Keys.themeMode, ThemeMode.entries[it].name) }, { dialog = null })
         "light" -> MinutePickerDialog(s.autoLightStart, { set(Keys.autoLightStart, it) }, { dialog = null })
         "dark" -> MinutePickerDialog(s.autoDarkStart, { set(Keys.autoDarkStart, it) }, { dialog = null })
         "week" -> {
             val days = listOf(6, 7, 1)
-            ChoiceDialog("First day of week", days.map { DayOfWeek.of(it).getDisplayName(TextStyle.FULL, Locale.US) }, days.indexOf(s.firstDayOfWeek),
-                { set(Keys.firstDayOfWeek, days[it]) }, { dialog = null })
+            ChoiceDialog(tr("First day of week"), days.map { DayOfWeek.of(it).getDisplayName(TextStyle.FULL, I18n.locale) }, days.indexOf(s.firstDayOfWeek),
+                { set(Keys.firstDayOfWeek, days[it]); Reminders.scheduleReview(context, days[it], s.weeklyReview) }, { dialog = null })
         }
-        "wipe" -> ConfirmDialog("Delete everything?", "All wallets, records, goals, habits and tasks are erased. Export a backup first. This can't be undone.", "Delete all", {
+        "wipe" -> ConfirmDialog(tr("Delete everything?"), tr("All wallets, records, goals, habits and tasks are erased. Export a backup first. This can't be undone."), tr("Delete all"), {
             dialog = "wipe2"
         }, { if (dialog == "wipe") dialog = null })
-        "wipe2" -> ConfirmDialog("Are you sure?", "Last chance — this permanently erases all data.", "Erase", {
-            scope.launch { app.backup.wipe(); app.database.moneyDao().insertCategories(com.hos.app.core.database.Seed.categories); app.database.taskDao().insertLists(com.hos.app.core.database.Seed.lists); snackbar?.show("All data deleted") }
+        "wipe2" -> ConfirmDialog(tr("Are you sure?"), tr("Last chance — this permanently erases all data."), tr("Erase"), {
+            scope.launch { app.backup.wipe(); app.database.moneyDao().insertCategories(com.hos.app.core.database.Seed.categories); app.database.taskDao().insertLists(com.hos.app.core.database.Seed.lists); snackbar?.show(tr("All data deleted")) }
         }, { dialog = null })
     }
     pendingRestore?.let { b ->
         ConfirmDialog(
-            "Restore backup?",
-            "From ${Dates.shortDate(Dates.dayOf(b.createdAt))}: ${b.txns.size} records, ${b.goals.size} goals, ${b.habits.size} habits, ${b.tasks.size} tasks. This replaces all current data.",
-            "Restore",
-            { scope.launch { runCatching { app.backup.restore(b); app.rescheduleAll() }.onSuccess { snackbar?.show("Backup restored") }.onFailure { snackbar?.show("Restore failed — nothing changed") } } },
+            tr("Restore backup?"),
+            tr("From {0}: {1} records, {2} goals, {3} habits, {4} tasks. This replaces all current data.", Dates.shortDate(Dates.dayOf(b.createdAt)), b.txns.size, b.goals.size, b.habits.size, b.tasks.size),
+            tr("Restore"),
+            { scope.launch { runCatching { app.backup.restore(b); app.rescheduleAll() }.onSuccess { snackbar?.show(tr("Backup restored")) }.onFailure { snackbar?.show(tr("Restore failed — nothing changed")) } } },
             { pendingRestore = null },
         )
     }

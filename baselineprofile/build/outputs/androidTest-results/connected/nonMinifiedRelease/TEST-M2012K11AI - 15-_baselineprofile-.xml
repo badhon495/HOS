@@ -1,0 +1,11 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<testsuites tests="1" failures="0" errors="0" skipped="0" time="130.243" timestamp="2026-11-28T03:46:57" hostname="localhost">
+  <testsuite name="com.hos.baselineprofile.BaselineProfileGenerator" tests="1" failures="0" errors="0" skipped="0" time="128.41" timestamp="2026-11-28T03:46:57" hostname="localhost">
+    <properties>
+      <property name="device" value="M2012K11AI - 15" />
+      <property name="flavor" value="" />
+      <property name="project" value=":baselineprofile" />
+    </properties>
+    <testcase name="startupAndTabs" classname="com.hos.baselineprofile.BaselineProfileGenerator" time="128.41" />
+  </testsuite>
+</testsuites>

@@ -1,0 +1,6 @@
+BaselineProfileGenerator_startupAndTabs
+Total run time Ns: 127587738337.
+Baseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)
+
+To copy the profile use:
+adb -s 9f033ef0 pull "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt" .

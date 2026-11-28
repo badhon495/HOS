@@ -1,5 +1,7 @@
 package com.hos.app
 
+import com.hos.app.core.i18n.tr
+
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -33,7 +35,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -59,6 +68,10 @@ import com.hos.app.feature.budget.RecurringScreen
 import com.hos.app.feature.budget.TxnEditorScreen
 import com.hos.app.feature.budget.WalletsScreen
 import com.hos.app.feature.habits.GoalEditorScreen
+import com.hos.app.feature.habits.GoalDetailScreen
+import com.hos.app.feature.tasks.FocusScreen
+import com.hos.app.feature.review.ReviewScreen
+import com.hos.app.feature.search.SearchScreen
 import com.hos.app.feature.habits.GoalsScreen
 import com.hos.app.feature.habits.HabitDetailScreen
 import com.hos.app.feature.habits.HabitEditorScreen
@@ -70,6 +83,7 @@ import com.hos.app.feature.tasks.TaskEditorScreen
 import com.hos.app.feature.tasks.TasksScreen
 import com.hos.app.ui.AppSnackbar
 import com.hos.app.ui.HosIcons
+import com.hos.app.ui.PillButton
 import com.hos.app.ui.LocalReducedMotion
 import com.hos.app.ui.LocalSnackbar
 import com.hos.app.ui.Motion
@@ -97,6 +111,13 @@ object Routes {
     const val GOALS = "goals"
     const val GOAL_EDIT = "goalEdit?id={id}&thenHabit={thenHabit}"
     fun goalEdit(id: Long = 0, thenHabit: Boolean = false) = "goalEdit?id=$id&thenHabit=$thenHabit"
+    const val GOAL_DETAIL = "goal/{id}"
+    fun goalDetail(id: Long) = "goal/$id"
+    const val SEARCH = "search"
+    const val REVIEW = "review?year={year}"
+    fun review(year: Int = 0) = "review?year=$year" // 0 = this week
+    const val FOCUS = "focus/{id}"
+    fun focus(taskId: Long) = "focus/$taskId"
     const val HABIT_EDIT = "habitEdit?id={id}&goalId={goalId}"
     fun habitEdit(id: Long = 0, goalId: Long = 0) = "habitEdit?id=$id&goalId=$goalId"
     const val HABIT_DETAIL = "habit/{id}"
@@ -111,7 +132,14 @@ object Routes {
 private val longArg = { name: String -> navArgument(name) { type = NavType.LongType; defaultValue = 0L } }
 
 @Composable
-fun HosApp(app: HosApplication, settings: AppSettings, pendingOpen: String?, onPendingOpenConsumed: () -> Unit) {
+fun HosApp(
+    app: HosApplication,
+    settings: AppSettings,
+    pendingOpen: String?,
+    onPendingOpenConsumed: () -> Unit,
+    locked: Boolean = false,
+    onUnlock: () -> Unit = {},
+) {
     HosTheme(
         themeMode = settings.themeMode,
         dynamicColor = settings.dynamicColor,
@@ -139,6 +167,7 @@ fun HosApp(app: HosApplication, settings: AppSettings, pendingOpen: String?, onP
                 MainActivity.OPEN_BUDGET -> nav.navigate(Routes.BUDGET) { launchSingleTop = true }
                 MainActivity.OPEN_SPEND -> nav.navigate(Routes.txn(type = 0))
                 MainActivity.OPEN_NEW_TASK -> nav.navigate(Routes.taskEdit())
+                MainActivity.OPEN_REVIEW -> nav.navigate(Routes.review())
             }
             onPendingOpenConsumed()
         }
@@ -152,6 +181,9 @@ fun HosApp(app: HosApplication, settings: AppSettings, pendingOpen: String?, onP
                 OnboardingScreen(app)
                 return@CompositionLocalProvider
             }
+            // Lock covers the app instead of replacing it, so the back stack survives a lock/unlock.
+            Box(Modifier.fillMaxSize()) {
+            Box(if (locked) Modifier.fillMaxSize().clearAndSetSemantics { } else Modifier.fillMaxSize()) {
             Scaffold(
                 containerColor = colors.bg,
                 snackbarHost = {
@@ -191,13 +223,36 @@ fun HosApp(app: HosApplication, settings: AppSettings, pendingOpen: String?, onP
                     composable(Routes.HABIT_EDIT, listOf(longArg("id"), longArg("goalId"))) {
                         HabitEditorScreen(app, it.arguments!!.getLong("id"), it.arguments!!.getLong("goalId"), back)
                     }
+                    composable(Routes.SEARCH) { SearchScreen(app, nav) }
+                    composable(Routes.REVIEW, listOf(navArgument("year") { type = NavType.IntType; defaultValue = 0 })) {
+                        ReviewScreen(app, it.arguments!!.getInt("year"), nav)
+                    }
+                    composable(Routes.FOCUS, listOf(longArg("id"))) { FocusScreen(app, it.arguments!!.getLong("id"), back) }
+                    composable(Routes.GOAL_DETAIL, listOf(longArg("id"))) { GoalDetailScreen(app, it.arguments!!.getLong("id"), nav) }
                     composable(Routes.HABIT_DETAIL, listOf(longArg("id"))) { HabitDetailScreen(app, it.arguments!!.getLong("id"), nav) }
                     composable(Routes.TASK_EDIT, listOf(longArg("id"), longArg("habitId"))) {
-                        TaskEditorScreen(app, it.arguments!!.getLong("id"), it.arguments!!.getLong("habitId"), back)
+                        TaskEditorScreen(app, it.arguments!!.getLong("id"), it.arguments!!.getLong("habitId"), back) { id -> nav.navigate(Routes.focus(id)) }
                     }
                 }
             }
+            }
+            if (locked) LockScreen(onUnlock)
+            }
         }
+    }
+}
+
+@Composable
+private fun LockScreen(onUnlock: () -> Unit) {
+    val colors = HosTheme.colors
+    Column(
+        Modifier.fillMaxSize().background(colors.bg).pointerInput(Unit) { detectTapGestures { } },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(Icons.Filled.Lock, null, tint = colors.sage, modifier = Modifier.size(48.dp))
+        Text(tr("HOS is locked"), color = colors.text, fontSize = 20.sp, modifier = Modifier.padding(top = 16.dp, bottom = 24.dp))
+        PillButton(tr("Unlock"), onUnlock)
     }
 }
 

@@ -1,0 +1,207 @@
+# proto-message: google.testing.platform.proto.api.core.TestSuiteResult
+# 2026-11-28T03:46:57.891218128Z:
+test_suite_meta_data {
+  scheduled_test_case_count: 1
+  device {
+    id: "192.168.31.252:5555"
+    friendly_name: "primary"
+  }
+}
+test_status: PASSED
+test_result {
+  test_case {
+    test_class: "BaselineProfileGenerator"
+    test_package: "com.hos.baselineprofile"
+    test_method: "startupAndTabs"
+    start_time {
+      seconds: 1795837487
+      nanos: 627000000
+    }
+    end_time {
+      seconds: 1795837615
+      nanos: 418000000
+    }
+    device {
+      id: "192.168.31.252:5555"
+      friendly_name: "primary"
+    }
+  }
+  test_status: PASSED
+  output_artifact {
+    label {
+      label: "additionaltestoutput.benchmark.message"
+      namespace: "android"
+    }
+    source_path {
+      path: "/home/badhon/Documents/HOS/baselineprofile/build/outputs/connected_android_test_additional_output/nonMinifiedRelease/connected/M2012K11AI - 15/additionaltestoutput.benchmark.message_com.hos.baselineprofile.BaselineProfileGenerator.startupAndTabs.txt"
+    }
+  }
+  output_artifact {
+    label {
+      label: "additionaltestoutput.benchmark.trace"
+      namespace: "android"
+    }
+    source_path {
+      path: "/home/badhon/Documents/HOS/baselineprofile/build/outputs/connected_android_test_additional_output/nonMinifiedRelease/connected/M2012K11AI - 15/BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt"
+    }
+  }
+  output_artifact {
+    label {
+      label: "logcat"
+      namespace: "android"
+    }
+    source_path {
+      path: "/home/badhon/Documents/HOS/baselineprofile/build/outputs/androidTest-results/connected/nonMinifiedRelease/M2012K11AI - 15/logcat-com.hos.baselineprofile.BaselineProfileGenerator-startupAndTabs.txt"
+    }
+  }
+  output_artifact {
+    label {
+      label: "device-info"
+      namespace: "android"
+    }
+    source_path {
+      path: "/home/badhon/Documents/HOS/baselineprofile/build/outputs/androidTest-results/connected/nonMinifiedRelease/M2012K11AI - 15/device-info.pb"
+    }
+  }
+  output_artifact {
+    label {
+      label: "device-info.meminfo"
+      namespace: "android"
+    }
+    source_path {
+      path: "/home/badhon/Documents/HOS/baselineprofile/build/outputs/androidTest-results/connected/nonMinifiedRelease/M2012K11AI - 15/meminfo"
+    }
+  }
+  output_artifact {
+    label {
+      label: "device-info.cpuinfo"
+      namespace: "android"
+    }
+    source_path {
+      path: "/home/badhon/Documents/HOS/baselineprofile/build/outputs/androidTest-results/connected/nonMinifiedRelease/M2012K11AI - 15/cpuinfo"
+    }
+  }
+  details {
+    key: "additionalTestOutputFile_BaselineProfileGenerator_startupAndTabs-startup-prof.txt"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt"
+  }
+  details {
+    key: "additionalTestOutputFile_BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt"
+  }
+  details {
+    key: "android.studio.display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v2display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v2display.benchmark.outputDirPath"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output"
+  }
+  details {
+    key: "android.studio.v3display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v3display.benchmark.outputDirPath"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output"
+  }
+  details {
+    key: "additionalTestOutputFile_BaselineProfileGenerator_startupAndTabs-startup-prof.txt"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt"
+  }
+  details {
+    key: "additionalTestOutputFile_BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt"
+  }
+  details {
+    key: "android.studio.display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v2display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v2display.benchmark.outputDirPath"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output"
+  }
+  details {
+    key: "android.studio.v3display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v3display.benchmark.outputDirPath"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output"
+  }
+  details {
+    key: "additionalTestOutputFile_BaselineProfileGenerator_startupAndTabs-startup-prof.txt"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt"
+  }
+  details {
+    key: "additionalTestOutputFile_BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt"
+  }
+  details {
+    key: "android.studio.display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v2display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v2display.benchmark.outputDirPath"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output"
+  }
+  details {
+    key: "android.studio.v3display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v3display.benchmark.outputDirPath"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output"
+  }
+  details {
+    key: "additionalTestOutputFile_BaselineProfileGenerator_startupAndTabs-startup-prof.txt"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt"
+  }
+  details {
+    key: "additionalTestOutputFile_BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt"
+  }
+  details {
+    key: "android.studio.display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v2display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v2display.benchmark.outputDirPath"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output"
+  }
+  details {
+    key: "android.studio.v3display.benchmark"
+    value: "BaselineProfileGenerator_startupAndTabs\nTotal run time Ns: 127587738337.\nBaseline profile [results](file://BaselineProfileGenerator_startupAndTabs-startup-prof-2026-11-28-03-46-53.txt)\n\nTo copy the profile use:\nadb -s 9f033ef0 pull \"/sdcard/Android/media/com.hos.baselineprofile/additional_test_output/BaselineProfileGenerator_startupAndTabs-startup-prof.txt\" .\n"
+  }
+  details {
+    key: "android.studio.v3display.benchmark.outputDirPath"
+    value: "/sdcard/Android/media/com.hos.baselineprofile/additional_test_output"
+  }
+}
+output_artifact {
+  label {
+    label: "test-results.log"
+    namespace: "com.google.testing.platform.runtime.android.driver.AndroidInstrumentationDriver"
+  }
+  source_path {
+    path: "/home/badhon/Documents/HOS/baselineprofile/build/outputs/androidTest-results/connected/nonMinifiedRelease/M2012K11AI - 15/testlog/test-results.log"
+  }
+  type: TEST_DATA
+  mime_type: "text/plain"
+}

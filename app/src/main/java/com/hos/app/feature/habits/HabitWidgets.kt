@@ -1,5 +1,7 @@
 package com.hos.app.feature.habits
 
+import com.hos.app.core.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -62,11 +64,11 @@ fun CheckCell(
     val numerical = stats.habit.kind == HabitKind.NUMERICAL
     val done = stats.completedAt(day)
     val label = "${stats.habit.name}, ${Dates.relativeDay(day)}: " + when {
-        numerical -> if (value >= 0) "${value / 1000.0}" else "no entry"
+        numerical -> if (value >= 0) "${value / 1000.0}" else tr("no entry")
         value == EntryValue.YES_MANUAL -> "done"
-        value == EntryValue.YES_AUTO -> "covered by frequency"
+        value == EntryValue.YES_AUTO -> tr("covered by frequency")
         value == EntryValue.SKIP -> "skipped"
-        else -> "not done"
+        else -> tr("not done")
     }
     Box(
         contentAlignment = Alignment.Center,
@@ -131,15 +133,15 @@ fun EntryDialog(
                 if (h.question.isNotBlank()) Text(h.question, color = c.dim, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 if (numerical) {
-                    HosTextField(number, { number = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Amount${if (h.unit.isNotBlank()) " (${h.unit})" else ""}", keyboardType = KeyboardType.Decimal)
+                    HosTextField(number, { number = it.filter { ch -> ch.isDigit() || ch == '.' } }, if (h.unit.isNotBlank()) tr("Amount ({0})", h.unit) else tr("Amount"), keyboardType = KeyboardType.Decimal)
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HosChip("Done", choice == EntryValue.YES_MANUAL, { choice = EntryValue.YES_MANUAL })
-                        HosChip("Not done", choice == EntryValue.NO, { choice = EntryValue.NO })
-                        if (skipEnabled) HosChip("Skip", choice == EntryValue.SKIP, { choice = EntryValue.SKIP })
+                        HosChip(tr("Done"), choice == EntryValue.YES_MANUAL, { choice = EntryValue.YES_MANUAL })
+                        HosChip(tr("Not done"), choice == EntryValue.NO, { choice = EntryValue.NO })
+                        if (skipEnabled) HosChip(tr("Skip"), choice == EntryValue.SKIP, { choice = EntryValue.SKIP })
                     }
                 }
-                HosTextField(notes, { notes = it }, "Note (optional)", singleLine = false)
+                HosTextField(notes, { notes = it }, tr("Note (optional)"), singleLine = false)
             }
         },
         confirmButton = {
@@ -147,9 +149,9 @@ fun EntryDialog(
                 val v = if (numerical) number.toDoubleOrNull()?.let { (it * 1000).toInt() } ?: EntryValue.UNKNOWN else choice
                 onSave(v, notes.trim())
                 onDismiss()
-            }) { Text("Save", color = c.sage) }
+            }) { Text(tr("Save"), color = c.sage) }
         },
-        dismissButton = { TextButton(onClick = { onSave(EntryValue.UNKNOWN, ""); onDismiss() }) { Text("Clear", color = c.dim) } },
+        dismissButton = { TextButton(onClick = { onSave(EntryValue.UNKNOWN, ""); onDismiss() }) { Text(tr("Clear"), color = c.dim) } },
     )
 }
 

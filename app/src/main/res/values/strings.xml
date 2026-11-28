@@ -3,4 +3,10 @@
     <string name="app_name">HOS</string>
     <string name="shortcut_spend">Add expense</string>
     <string name="shortcut_task">Add task</string>
+    <string name="widget_balance">Balance</string>
+    <string name="widget_balance_desc">Total balance and a Spend button</string>
+    <string name="widget_tasks">Tasks today</string>
+    <string name="widget_tasks_desc">Tasks due today. Tick to complete.</string>
+    <string name="widget_habits">Habits today</string>
+    <string name="widget_habits_desc">Habits due today. Tap to check off.</string>
 </resources>

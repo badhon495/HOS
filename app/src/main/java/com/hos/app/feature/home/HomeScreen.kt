@@ -1,5 +1,7 @@
 package com.hos.app.feature.home
 
+import com.hos.app.core.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +48,8 @@ import com.hos.app.Routes
 import com.hos.app.core.database.TaskRow
 import com.hos.app.core.database.TxnRow
 import com.hos.app.core.database.TxnType
+import com.hos.app.core.database.WalletKind
+import com.hos.app.core.database.totalOf
 import com.hos.app.core.datastore.AppSettings
 import com.hos.app.core.datastore.Keys
 import com.hos.app.core.money.Money
@@ -58,6 +62,8 @@ import com.hos.app.feature.habits.EntryDialog
 import com.hos.app.feature.tasks.TaskCheckbox
 import com.hos.app.ui.IconBadge
 import com.hos.app.ui.EmptyState
+import com.hos.app.ui.HosChip
+import androidx.compose.foundation.lazy.LazyRow
 import com.hos.app.ui.HosIcons
 import com.hos.app.ui.LocalSnackbar
 import com.hos.app.ui.ProgressRing
@@ -72,7 +78,6 @@ import com.hos.app.ui.theme.HosTheme
 import com.hos.app.ui.theme.ListRowShape
 import java.time.LocalDate
 import java.time.format.TextStyle
-import java.util.Locale
 import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -84,6 +89,7 @@ data class HomeUiState(
     val isLoaded: Boolean = false,
     val settings: AppSettings = AppSettings(),
     val totalMinor: Long = 0,
+    val savingsMinor: Long = 0,
     val monthIncome: Long = 0,
     val monthExpense: Long = 0,
     val recent: List<TxnRow> = emptyList(),
@@ -98,7 +104,7 @@ data class HomeUiState(
     val hasHabits: Boolean = false,
 )
 
-private data class MoneyPart(val total: Long, val income: Long, val expense: Long, val recent: List<TxnRow>)
+private data class MoneyPart(val total: Long, val savings: Long, val income: Long, val expense: Long, val recent: List<TxnRow>)
 private data class TaskPart(val done: Int, val left: Int, val top: List<TaskRow>)
 
 class HomeViewModel(private val app: HosApplication) : ViewModel() {
@@ -110,13 +116,10 @@ class HomeViewModel(private val app: HosApplication) : ViewModel() {
 
     private val moneyFlow = combine(
         money.observeWalletBalances(),
-        money.observeBetween(monthStart, Long.MAX_VALUE),
+        money.observeTotals(monthStart, Long.MAX_VALUE),
         money.observeRecent(3),
     ) { wallets, month, recent ->
-        val total = wallets.filter { !it.wallet.isHidden && !it.wallet.isArchived }.sumOf { (it.balance * it.wallet.rateToMain).roundToLong() }
-        val inc = month.filter { it.txn.type == TxnType.INCOME }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
-        val exp = month.filter { it.txn.type == TxnType.EXPENSE }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
-        MoneyPart(total, inc, exp, recent)
+        MoneyPart(wallets.totalOf(WalletKind.LIQUID), wallets.totalOf(WalletKind.SAVINGS), month.income, month.expense, recent)
     }
 
     private val taskFlow = combine(
@@ -129,7 +132,7 @@ class HomeViewModel(private val app: HosApplication) : ViewModel() {
         val due = habits.filter { it.dueToday }
         HomeUiState(
             isLoaded = true, settings = s,
-            totalMinor = m.total, monthIncome = m.income, monthExpense = m.expense, recent = m.recent,
+            totalMinor = m.total, savingsMinor = m.savings, monthIncome = m.income, monthExpense = m.expense, recent = m.recent,
             tasksDone = t.done, tasksLeft = t.left, topTasks = t.top,
             habitsDone = due.count { it.doneToday }, habitsDue = due.size,
             avgScore = if (habits.isEmpty()) 0.0 else habits.sumOf { it.scoreToday } / habits.size,
@@ -167,10 +170,27 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
     ) {
         // 1. The day: date + one bar for everything scheduled today
         item(key = "day") { DayHeader(vm.today, s) }
+        item(key = "quick") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 14.dp)) {
+                item { HosChip("Search", false, { nav.navigate(Routes.SEARCH) }) }
+                item { HosChip("Week review", false, { nav.navigate(Routes.review()) }, icon = "star") }
+                item { HosChip("Year in review", false, { nav.navigate(Routes.review(LocalDate.now().year)) }, icon = "sparkles") }
+            }
+        }
+        if (s.settings.focusTaskId != 0L) item(key = "focus") {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 12.dp).fillMaxWidth().clip(ListRowShape).background(c.sageSoft)
+                    .clickable(onClickLabel = "Open focus timer") { nav.navigate(Routes.focus(s.settings.focusTaskId)) }.padding(14.dp),
+            ) {
+                Text(tr("Focus timer running"), fontSize = 14.sp, color = c.text, modifier = Modifier.weight(1f))
+                Text(tr("Open"), fontSize = 14.sp, color = c.sage, fontWeight = FontWeight.SemiBold)
+            }
+        }
 
         // 2. Money: balance on the page itself, the two actions double as this month's totals
         item(key = "money") {
-            val month = LocalDate.ofEpochDay(vm.today).month.getDisplayName(TextStyle.FULL, Locale.getDefault())
+            val month = LocalDate.ofEpochDay(vm.today).month.getDisplayName(TextStyle.FULL, com.hos.app.core.i18n.I18n.locale)
             // One framed block: balance on top, the two action tiles nested inside with a smaller radius.
             Column(Modifier.padding(top = 24.dp).fillMaxWidth().clip(CardShape).background(c.card).padding(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 10.dp, bottom = 14.dp)) {
@@ -179,23 +199,28 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Total balance", fontSize = 13.sp, color = c.dim)
+                        Text(tr("Available balance"), fontSize = 13.sp, color = c.dim)
                         Text(
                             if (s.settings.hideBalance) Money.format(0, s.settings.currencySymbol, s.settings.symbolAfter, hide = true) else s.settings.money(s.totalMinor),
                             style = DisplayNumberStyle.copy(fontSize = 30.sp), color = c.text, maxLines = 1,
                         )
+                        if (s.savingsMinor != 0L) Text(
+                            tr("+ {0} in savings", if (s.settings.hideBalance) Money.format(0, s.settings.currencySymbol, s.settings.symbolAfter, hide = true) else s.settings.money(s.savingsMinor)),
+                            fontSize = 13.sp, color = c.sage,
+                            modifier = Modifier.clickable { nav.navigate(Routes.WALLETS) }.padding(vertical = 4.dp),
+                        )
                     }
                     IconAction(
                         if (s.settings.hideBalance) HosIcons.EyeOff else HosIcons.Eye,
-                        if (s.settings.hideBalance) "Show balance" else "Hide balance",
+                        if (s.settings.hideBalance) tr("Show balance") else tr("Hide balance"),
                         tint = c.dim,
                     ) { vm.toggleHideBalance(!s.settings.hideBalance) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MoneyTile("Add", HosIcons.Plus, s.settings.money(s.monthIncome), "earned in $month", c.sageSoft, c.sage, Modifier.weight(1f)) {
+                    MoneyTile(tr("Add"), HosIcons.Plus, s.settings.money(s.monthIncome), tr("earned in {0}", month), c.sageSoft, c.sage, Modifier.weight(1f)) {
                         nav.navigate(Routes.txn(type = TxnType.INCOME))
                     }
-                    MoneyTile("Spend", HosIcons.Minus, s.settings.money(s.monthExpense), "spent in $month", c.terraSoft, c.terra, Modifier.weight(1f)) {
+                    MoneyTile(tr("Spend"), HosIcons.Minus, s.settings.money(s.monthExpense), tr("spent in {0}", month), c.terraSoft, c.terra, Modifier.weight(1f)) {
                         nav.navigate(Routes.txn(type = TxnType.EXPENSE))
                     }
                 }
@@ -221,12 +246,12 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
         item(key = "tasks") {
             Group {
                 if (s.topTasks.isEmpty()) {
-                    Text("Nothing due today.", color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
+                    Text(tr("Nothing due today."), color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
                 }
                 s.topTasks.forEachIndexed { i, row ->
                     if (i > 0) Divider()
                     HomeTaskRow(row, vm.today,
-                        onCheck = { vm.complete(row) { undo -> snackbar?.show("Task completed", "Undo", undo) } },
+                        onCheck = { vm.complete(row) { undo -> snackbar?.show(tr("Task completed"), tr("Undo"), undo) } },
                         onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) })
                 }
                 if (s.tasksLeft > s.topTasks.size) {
@@ -242,14 +267,14 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
         }
         if (!s.hasHabits) {
             item(key = "habitEmpty") {
-                EmptyState("growth", "No habits yet", "Habits live under a life goal. Start with what matters to you.", action = "Create a goal",
+                EmptyState("growth", tr("No habits yet"), tr("Habits live under a life goal. Start with what matters to you."), action = tr("Create a goal"),
                     onAction = { nav.navigate(Routes.goalEdit(thenHabit = true)) })
             }
         } else {
             item(key = "habits") {
                 Group {
                     if (s.topHabits.isEmpty()) {
-                        Text("No habits due today.", color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
+                        Text(tr("No habits due today."), color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
                     }
                     s.topHabits.forEachIndexed { i, st ->
                         if (i > 0) Divider()
@@ -258,7 +283,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                     }
                 }
                 Text(
-                    "Average strength ${(s.avgScore * 100).toInt()}%" + if (s.bestStreak > 1) ", best streak ${s.bestStreak} days" else "",
+                    tr("Average strength {0}%", (s.avgScore * 100).toInt()) + if (s.bestStreak > 1) tr(", best streak {0} days", s.bestStreak) else "",
                     fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 18.dp, top = 8.dp),
                 )
             }
@@ -278,22 +303,22 @@ private fun DayHeader(today: Long, s: HomeUiState) {
     val total = done + s.tasksLeft + (s.habitsDue - s.habitsDone)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 20.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.getDefault()), fontSize = 15.sp, color = c.dim)
+            Text(date.dayOfWeek.getDisplayName(TextStyle.FULL, com.hos.app.core.i18n.I18n.locale), fontSize = 15.sp, color = c.dim)
             Text(
-                "${date.dayOfMonth} ${date.month.getDisplayName(TextStyle.FULL, Locale.getDefault())}",
+                "${date.dayOfMonth} ${date.month.getDisplayName(TextStyle.FULL, com.hos.app.core.i18n.I18n.locale)}",
                 style = DisplayNumberStyle.copy(fontSize = 34.sp), color = c.text, modifier = Modifier.headingSemantics(),
             )
             Text(
                 when {
-                    total == 0 -> "Nothing scheduled today"
-                    done == total -> "All $total done today"
-                    else -> "$done of $total done today"
+                    total == 0 -> tr("Nothing scheduled today")
+                    done == total -> tr("All {0} done today", total)
+                    else -> tr("{0} of {1} done today", done, total)
                 },
                 fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp),
             )
         }
         Spacer(Modifier.width(12.dp))
-        ProgressRing(if (total == 0) 0f else done / total.toFloat(), size = 76.dp, stroke = 7.dp, label = "$done of $total done today") {
+        ProgressRing(if (total == 0) 0f else done / total.toFloat(), size = 76.dp, stroke = 7.dp, label = tr("{0} of {1} done today", done, total)) {
             Text("$done/$total", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         }
     }
@@ -304,7 +329,7 @@ private fun DayHeader(today: Long, s: HomeUiState) {
 private fun MoneyTile(action: String, icon: ImageVector, amount: String, caption: String, bg: Color, accent: Color, modifier: Modifier, onClick: () -> Unit) {
     val c = HosTheme.colors
     Column(
-        modifier.clip(ListRowShape).background(bg).clickable(role = Role.Button, onClickLabel = "$action money", onClick = onClick).padding(16.dp),
+        modifier.clip(ListRowShape).background(bg).clickable(role = Role.Button, onClickLabel = tr("{0} money", action), onClick = onClick).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(30.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
@@ -345,11 +370,11 @@ private fun HomeHabitRow(st: HabitStats, today: Long, onOpen: () -> Unit, onTogg
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
     ) {
-        ProgressRing(st.scoreToday.toFloat(), size = 34.dp, stroke = 4.dp, color = paletteColor(st.habit.color), label = "Strength ${(st.scoreToday * 100).toInt()}%")
+        ProgressRing(st.scoreToday.toFloat(), size = 34.dp, stroke = 4.dp, color = paletteColor(st.habit.color), label = tr("Strength {0}%", (st.scoreToday * 100).toInt()))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(st.habit.name, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (st.currentStreak > 1) Text("${st.currentStreak} day streak", fontSize = 12.sp, color = c.faint)
+            if (st.currentStreak > 1) Text(tr("{0} day streak", st.currentStreak), fontSize = 12.sp, color = c.faint)
         }
         CheckCell(st, today, onToggle = onToggle, onOpenEntry = onOpenEntry, size = 40.dp)
     }
@@ -366,7 +391,7 @@ fun TxnLine(row: TxnRow, settings: AppSettings, onClick: () -> Unit) {
         IconBadge(if (t.type == TxnType.TRANSFER) "transfer" else row.catEmoji ?: "other", paletteColor(row.catColor ?: 10), size = 36.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.title.ifBlank { if (t.type == TxnType.TRANSFER) "Transfer" else row.catName ?: "Uncategorised" }, fontSize = 14.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.title.ifBlank { if (t.type == TxnType.TRANSFER) tr("Transfer") else row.catName ?: tr("Uncategorised") }, fontSize = 14.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 (if (t.type == TxnType.TRANSFER) "${row.walletName} → ${row.toWalletName}" else row.walletName) + " · " + Dates.relativeDay(Dates.dayOf(t.epochMillis)),
                 fontSize = 12.sp, color = c.faint, maxLines = 1,
@@ -394,7 +419,7 @@ private fun HomeTaskRow(row: TaskRow, today: Long, onCheck: () -> Unit, onOpen: 
         Spacer(Modifier.width(4.dp))
         Column(Modifier.weight(1f)) {
             Text(t.title, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val meta = listOfNotNull(if (overdue) "Overdue" else null, t.dueMinute?.let { Dates.time(it) }, row.habitName).joinToString(", ")
+            val meta = listOfNotNull(if (overdue) tr("Overdue") else null, t.dueMinute?.let { Dates.time(it) }, row.habitName).joinToString(", ")
             if (meta.isNotEmpty()) Text(meta, fontSize = 12.sp, color = if (overdue) c.terra else c.faint, maxLines = 1)
         }
     }

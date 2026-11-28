@@ -1,6 +1,7 @@
 package com.hos.app.core.database
 
 import androidx.compose.runtime.Immutable
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -11,6 +12,9 @@ import kotlinx.serialization.Serializable
 // ---------- Money ----------
 
 object TxnType { const val EXPENSE = 0; const val INCOME = 1; const val TRANSFER = 2 }
+
+/** Liquid = spendable any time, counted in the Home balance. Savings = put away for later, shown apart. */
+object WalletKind { const val LIQUID = 0; const val SAVINGS = 1 }
 
 @Immutable @Serializable
 @Entity(tableName = "wallet")
@@ -27,6 +31,11 @@ data class Wallet(
     /** Hidden wallets are excluded from the Home total. */
     val isHidden: Boolean = false,
     val sortOrder: Int = 0,
+    @ColumnInfo(defaultValue = "0") val kind: Int = WalletKind.LIQUID,
+    /** Savings goal: target amount (minor units, wallet currency), optional deadline and Life Goal. */
+    val goalMinor: Long? = null,
+    val goalEpochDay: Long? = null,
+    val goalId: Long? = null,
 )
 
 @Immutable @Serializable
@@ -68,6 +77,8 @@ data class Txn(
     val tags: String = "",
     val epochMillis: Long,
     val recurringId: Long? = null,
+    /** Receipt image in app storage (filesDir/receipts); not included in JSON backups. */
+    val photoPath: String? = null,
 )
 
 object PeriodUnit { const val DAY = 0; const val WEEK = 1; const val MONTH = 2; const val YEAR = 3 }
@@ -90,6 +101,13 @@ data class RecurringTxn(
     val nextMillis: Long,
     val endMillis: Long? = null,
 )
+
+/** The occurrence after [millis], same time of day. */
+fun RecurringTxn.occurrenceAfter(millis: Long): Long {
+    val day = com.hos.app.core.time.Dates.dayOf(millis)
+    return com.hos.app.core.time.Dates.startOfDay(com.hos.app.core.time.Dates.plus(day, unit, every.toLong())) +
+        (millis - com.hos.app.core.time.Dates.startOfDay(day))
+}
 
 object BudgetType { const val EXPENSE = 0; const val SAVING = 1 }
 
@@ -115,6 +133,20 @@ data class Budget(
     val lastAlertLevel: Int = 0,
     val lastAlertCycleStart: Long = Long.MIN_VALUE,
     val isArchived: Boolean = false,
+)
+
+@Immutable @Serializable
+@Entity(tableName = "debt", indices = [Index("settledAt")])
+data class Debt(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val person: String,
+    val amountMinor: Long,
+    /** true = I owe them (borrowed); false = they owe me (lent). */
+    val iOwe: Boolean,
+    val note: String = "",
+    val dueEpochDay: Long? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val settledAt: Long? = null,
 )
 
 // ---------- Goals / habits ----------
@@ -226,6 +258,8 @@ data class Task(
     val repeatFromCompletion: Boolean = false,
     val remindAtMillis: Long? = null,
     val estimateMinutes: Int? = null,
+    /** Logged by the focus timer. */
+    @ColumnInfo(defaultValue = "0") val spentMinutes: Int = 0,
     val completedAt: Long? = null,
     val position: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
@@ -249,6 +283,13 @@ data class WalletBalance(
     @Embedded val wallet: Wallet,
     val balance: Long,
 )
+
+/** Sum of visible, unarchived wallets of [kind], converted to the main currency. */
+fun List<WalletBalance>.totalOf(kind: Int): Long =
+    filter { it.wallet.kind == kind && !it.wallet.isHidden && !it.wallet.isArchived }
+        .sumOf { kotlin.math.round(it.balance * it.wallet.rateToMain).toLong() }
+
+data class MonthTotals(val income: Long, val expense: Long)
 
 @Immutable
 data class TaskRow(

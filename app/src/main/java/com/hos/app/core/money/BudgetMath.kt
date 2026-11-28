@@ -14,6 +14,17 @@ data class Cycle(val startDay: Long, val endDayExclusive: Long) {
 }
 
 object BudgetMath {
+    /**
+     * How much to put into a savings goal each month to reach [goal] by [deadline].
+     * Null when already reached or the deadline has passed; whole remaining amount in the final month.
+     */
+    fun savingsPerMonth(goal: Long, saved: Long, today: Long, deadline: Long): Long? {
+        val left = goal - saved
+        if (left <= 0 || deadline < today) return null
+        val months = java.time.Period.between(Dates.date(today), Dates.date(deadline)).toTotalMonths().coerceAtLeast(0) + 1
+        return (left + months - 1) / months
+    }
+
 
     fun ids(csv: String): Set<Long> = csv.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
     fun tags(csv: String): Set<String> = csv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()

@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import com.hos.app.core.database.AppDatabase
 import com.hos.app.core.database.Budget
 import com.hos.app.core.database.Category
+import com.hos.app.core.database.Debt
 import com.hos.app.core.database.EntryValue
 import com.hos.app.core.database.Habit
 import com.hos.app.core.database.HabitEntry
@@ -24,7 +25,8 @@ import java.util.zip.ZipOutputStream
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-const val BACKUP_VERSION = 1
+// 2: wallet kind/savings goal, debts, task focus minutes. Older files decode with defaults.
+const val BACKUP_VERSION = 2
 
 @Serializable
 data class BackupFile(
@@ -41,6 +43,7 @@ data class BackupFile(
     val entries: List<HabitEntry>,
     val lists: List<TaskList>,
     val tasks: List<Task>,
+    val debts: List<Debt> = emptyList(),
 )
 
 class BackupRepository(private val context: Context, private val db: AppDatabase) {
@@ -52,7 +55,7 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
             createdAt = System.currentTimeMillis(),
             wallets = dao.wallets(), categories = dao.categories(), txns = dao.txns(),
             recurring = dao.recurring(), budgets = dao.budgets(), goals = dao.goals(),
-            habits = dao.habits(), entries = dao.entries(), lists = dao.lists(), tasks = dao.tasks(),
+            habits = dao.habits(), entries = dao.entries(), lists = dao.lists(), tasks = dao.tasks(), debts = dao.debts(),
         )
     }
 
@@ -81,8 +84,8 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
 
     /** Replaces all data atomically: on any failure nothing changes. */
     suspend fun restore(b: BackupFile) = db.withTransaction {
-        dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
-        dao.clearBudgets(); dao.clearRecurring(); dao.clearTxns(); dao.clearCategories(); dao.clearWallets()
+        clearAll()
+        dao.insertDebts(b.debts)
         dao.insertWallets(b.wallets); dao.insertCategories(b.categories); dao.insertTxns(b.txns)
         dao.insertRecurring(b.recurring); dao.insertBudgets(b.budgets); dao.insertGoals(b.goals)
         dao.insertHabits(b.habits); dao.insertEntries(b.entries); dao.insertLists(b.lists)
@@ -90,9 +93,11 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         dao.insertTasks(b.tasks.sortedBy { it.parentId != null })
     }
 
-    suspend fun wipe() = db.withTransaction {
+    suspend fun wipe() = db.withTransaction { clearAll() }
+
+    private suspend fun clearAll() {
         dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
-        dao.clearBudgets(); dao.clearRecurring(); dao.clearTxns(); dao.clearCategories(); dao.clearWallets()
+        dao.clearBudgets(); dao.clearRecurring(); dao.clearTxns(); dao.clearCategories(); dao.clearWallets(); dao.clearDebts()
     }
 
     /** Zip of transactions.csv, habit_entries.csv, tasks.csv. */

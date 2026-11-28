@@ -35,6 +35,29 @@ class CoreLogicTest {
         assertNull(Expression.evaluate(""))
     }
 
+    @Test fun savingsPerMonth() {
+        val today = LocalDate.of(2026, 1, 15).toEpochDay()
+        // 3 months to go (Jan, Feb, Mar) → ceil(1000 / 3)
+        assertEquals(334L, BudgetMath.savingsPerMonth(1000, 0, today, LocalDate.of(2026, 3, 20).toEpochDay()))
+        // Deadline this month: everything now
+        assertEquals(400L, BudgetMath.savingsPerMonth(1000, 600, today, LocalDate.of(2026, 1, 31).toEpochDay()))
+        assertNull(BudgetMath.savingsPerMonth(1000, 1000, today, today + 30))
+        assertNull(BudgetMath.savingsPerMonth(1000, 0, today, today - 1))
+    }
+
+    @Test fun reviewSummary() {
+        fun row(type: Int, amount: Long, cat: Long?, name: String?, rate: Double = 1.0) =
+            TxnRow(Txn(type = type, amountMinor = amount, walletId = 1, categoryId = cat, epochMillis = 0), name, null, null, "w", rate, null)
+        val s = com.hos.app.core.money.ReviewMath.summarize(listOf(
+            row(TxnType.EXPENSE, 100, 1, "Food"), row(TxnType.EXPENSE, 300, 2, "Rent"), row(TxnType.EXPENSE, 50, 1, "Food", rate = 2.0),
+            row(TxnType.INCOME, 1000, null, null), row(TxnType.TRANSFER, 999, null, null),
+        ))
+        assertEquals(1000L, s.income)
+        assertEquals(500L, s.expense)
+        assertEquals(listOf("Rent" to 300L, "Food" to 200L), s.topCategories.map { it.name to it.minor })
+        assertEquals(3, com.hos.app.core.money.ReviewMath.longestRun({ it in 2L..4L || it == 7L }, 0, 10))
+    }
+
     @Test fun moneyFormat() {
         assertEquals("৳1,250", Money.format(125_000))
         assertEquals("৳12.50", Money.format(1250))
@@ -142,6 +165,28 @@ class CoreLogicTest {
         assertEquals(101L, q.dueEpochDay)
         assertEquals("home", q.tags)
         assertEquals(4, TaskRepository.parseQuickAdd("Just text", 100).priority)
+    }
+
+    @Test fun quickAddDatesTimesRepeats() {
+        val sat = LocalDate.of(2026, 11, 28).toEpochDay() // a Saturday
+        fun p(s: String) = TaskRepository.parseQuickAdd(s, sat)
+        p("Call mum fri 6pm").let { assertEquals("Call mum", it.title); assertEquals(sat + 6, it.dueEpochDay); assertEquals(18 * 60, it.dueMinute) }
+        assertEquals(sat + 2, p("Gym monday").dueEpochDay)
+        assertEquals(sat + 7, p("Gym next saturday").dueEpochDay)
+        assertEquals(sat, p("Gym saturday").dueEpochDay)
+        assertEquals(sat + 3, p("Pay in 3 days").dueEpochDay)
+        assertEquals(LocalDate.of(2026, 12, 28).toEpochDay(), p("Rent next month").dueEpochDay)
+        assertEquals(LocalDate.of(2026, 12, 25).toEpochDay(), p("Gift 25/12").dueEpochDay)
+        assertEquals(LocalDate.of(2027, 1, 5).toEpochDay(), p("Visa jan 5").dueEpochDay) // past this year → next year
+        assertEquals(LocalDate.of(2026, 12, 3).toEpochDay(), p("Party 3 dec").dueEpochDay)
+        p("Standup at 9:30am daily").let { assertEquals("Standup", it.title); assertEquals(9 * 60 + 30, it.dueMinute); assertEquals(PeriodUnit.DAY, it.repeatUnit); assertEquals(sat, it.dueEpochDay) }
+        p("Water plants every 3 days").let { assertEquals(PeriodUnit.DAY, it.repeatUnit); assertEquals(3, it.repeatEvery) }
+        p("Review every friday 15:00").let { assertEquals(PeriodUnit.WEEK, it.repeatUnit); assertEquals(sat + 6, it.dueEpochDay); assertEquals(15 * 60, it.dueMinute) }
+        assertEquals(12 * 60, p("Lunch 12pm").dueMinute)
+        assertEquals(0, p("Sleep 12am").dueMinute)
+        // Words that only look like dates stay in the title.
+        p("Buy 2 apples in the sun").let { assertEquals("Buy 2 apples in the sun", it.title); assertNull(it.dueEpochDay) }
+        p("Read every page").let { assertEquals("Read every page", it.title); assertNull(it.repeatUnit) }
     }
 
     @Test fun recurringTaskNextOccurrence() {

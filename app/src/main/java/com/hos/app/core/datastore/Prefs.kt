@@ -38,6 +38,12 @@ data class AppSettings(
     val budgetAlerts: Boolean = true,
     val autoBackup: Boolean = false,
     val lastBackupAt: Long = 0L,
+    val appLock: Boolean = false,
+    val billReminders: Boolean = true,
+    val weeklyReview: Boolean = true,
+    /** Running focus timer: task id (0 = none) and start time. */
+    val focusTaskId: Long = 0L,
+    val focusStartedAt: Long = 0L,
 )
 
 private val Context.dataStore by preferencesDataStore("settings")
@@ -62,6 +68,11 @@ object Keys {
     val budgetAlerts = booleanPreferencesKey("budget_alerts")
     val autoBackup = booleanPreferencesKey("auto_backup")
     val lastBackupAt = longPreferencesKey("last_backup_at")
+    val appLock = booleanPreferencesKey("app_lock")
+    val billReminders = booleanPreferencesKey("bill_reminders")
+    val weeklyReview = booleanPreferencesKey("weekly_review")
+    val focusTaskId = longPreferencesKey("focus_task_id")
+    val focusStartedAt = longPreferencesKey("focus_started_at")
 }
 
 class PrefsRepository(private val context: Context) {
@@ -88,10 +99,17 @@ class PrefsRepository(private val context: Context) {
             budgetAlerts = p[Keys.budgetAlerts] ?: d.budgetAlerts,
             autoBackup = p[Keys.autoBackup] ?: d.autoBackup,
             lastBackupAt = p[Keys.lastBackupAt] ?: d.lastBackupAt,
+            appLock = p[Keys.appLock] ?: d.appLock,
+            billReminders = p[Keys.billReminders] ?: d.billReminders,
+            weeklyReview = p[Keys.weeklyReview] ?: d.weeklyReview,
+            focusTaskId = p[Keys.focusTaskId] ?: d.focusTaskId,
+            focusStartedAt = p[Keys.focusStartedAt] ?: d.focusStartedAt,
         )
     }.distinctUntilChanged()
 
     suspend fun current(): AppSettings = settings.first()
+
+    suspend fun startFocus(taskId: Long, at: Long) = context.dataStore.edit { it[Keys.focusTaskId] = taskId; it[Keys.focusStartedAt] = at }
 
     suspend fun <T> set(key: Preferences.Key<T>, value: T) {
         context.dataStore.edit { it[key] = value }

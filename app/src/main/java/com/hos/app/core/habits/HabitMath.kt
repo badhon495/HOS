@@ -1,5 +1,7 @@
 package com.hos.app.core.habits
 
+import com.hos.app.core.i18n.tr
+
 import androidx.compose.runtime.Immutable
 import com.hos.app.core.database.EntryValue
 import com.hos.app.core.database.Habit
@@ -200,12 +202,12 @@ object HabitMath {
     }
 
     fun frequencyLabel(num: Int, den: Int): String = when {
-        num == 1 && den == 1 -> "Every day"
-        num == 1 && den == 7 -> "Once a week"
-        num == 1 -> "Every $den days"
-        den == 7 -> "$num times a week"
-        den == 30 -> "$num times a month"
-        else -> "$num times in $den days"
+        num == 1 && den == 1 -> tr("Every day")
+        num == 1 && den == 7 -> tr("Once a week")
+        num == 1 -> tr("Every {0} days", den)
+        den == 7 -> tr("{0} times a week", num)
+        den == 30 -> tr("{0} times a month", num)
+        else -> tr("{0} times in {1} days", num, den)
     }
 }
 

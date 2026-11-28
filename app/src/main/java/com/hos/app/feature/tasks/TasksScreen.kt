@@ -1,5 +1,7 @@
 package com.hos.app.feature.tasks
 
+import com.hos.app.core.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -59,6 +61,10 @@ import com.hos.app.core.database.TaskList
 import com.hos.app.core.database.TaskRepository
 import com.hos.app.core.database.TaskRow
 import com.hos.app.core.time.Dates
+import androidx.compose.foundation.layout.height
+import java.time.LocalDate
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.hos.app.ui.ChoiceDialog
 import com.hos.app.ui.DayPickerDialog
 import com.hos.app.ui.EmptyState
@@ -79,7 +85,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class TaskView(val label: String) { TODAY("Today"), UPCOMING("Upcoming"), INBOX("Inbox"), ALL("All"), DONE("Done") }
+enum class TaskView(val label: String) { TODAY(tr("Today")), UPCOMING(tr("Upcoming")), CALENDAR(tr("Calendar")), INBOX(tr("Inbox")), ALL(tr("All")), DONE(tr("Done")) }
 
 /** A view is either a smart view or a user list. */
 data class TaskFilter(val view: TaskView? = TaskView.TODAY, val listId: Long? = null, val query: String = "")
@@ -97,6 +103,8 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
     val today = Dates.today()
     private val dao = app.database.taskDao()
     val filter = MutableStateFlow(TaskFilter())
+    /** Day picked in the calendar view; quick add uses it as the due date there. */
+    var calendarDay by androidx.compose.runtime.mutableLongStateOf(today)
 
     val state = combine(filter, dao.observeOpen(), dao.observeCompleted(), dao.observeLists()) { f, open, done, lists ->
         val q = f.query.trim().lowercase()
@@ -106,8 +114,8 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
         val sections: List<Pair<String, List<TaskRow>>> = when {
             f.listId != null -> listOf("" to o.filter { it.task.listId == f.listId })
             f.view == TaskView.TODAY -> listOf(
-                "Overdue" to o.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today },
-                "Today" to o.filter { it.task.dueEpochDay == today },
+                tr("Overdue") to o.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today },
+                tr("Today") to o.filter { it.task.dueEpochDay == today },
             )
             f.view == TaskView.UPCOMING -> o.filter { (it.task.dueEpochDay ?: 0) > today }
                 .sortedWith(compareBy({ it.task.dueEpochDay }, { it.task.priority }))
@@ -123,8 +131,9 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
         val q = TaskRepository.parseQuickAdd(text, today)
         if (q.title.isBlank()) return
         val f = filter.value
-        val due = q.dueEpochDay ?: if (f.view == TaskView.TODAY) today else null
-        app.applicationScope.launch { app.tasks.save(Task(title = q.title, priority = q.priority, dueEpochDay = due, tags = q.tags, listId = f.listId)) }
+        val due = q.dueEpochDay ?: when (f.view) { TaskView.TODAY -> today; TaskView.CALENDAR -> calendarDay; else -> null }
+        app.applicationScope.launch { app.tasks.save(Task(title = q.title, priority = q.priority, dueEpochDay = due, dueMinute = q.dueMinute, tags = q.tags, listId = f.listId,
+            repeatUnit = q.repeatUnit, repeatEvery = q.repeatEvery)) }
     }
 
     fun toggle(row: TaskRow, onUndo: (String, () -> Unit) -> Unit) = app.applicationScope.launch {
@@ -132,7 +141,7 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
             app.tasks.uncomplete(row.task)
         } else {
             val spawned = app.tasks.complete(row.task)
-            onUndo(if (spawned != null) "Done · next one scheduled" else "Task completed") {
+            onUndo(if (spawned != null) tr("Done · next one scheduled") else tr("Task completed")) {
                 app.applicationScope.launch {
                     app.tasks.uncomplete(row.task)
                     spawned?.let { id -> dao.task(id)?.let { app.tasks.delete(it) } }
@@ -151,7 +160,7 @@ fun TaskCheckbox(priority: Int, checked: Boolean, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Checkbox, onClick = onClick)
-            .semantics { contentDescription = if (checked) "Mark not done" else "Complete task" },
+            .semantics { contentDescription = if (checked) tr("Mark not done") else tr("Complete task") },
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -175,8 +184,8 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
     var pickDateFor by remember { mutableStateOf<Task?>(null) }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        ScreenHeader("Tasks", subtitle = "${s.todayCount} for today") {
-            IconAction(HosIcons.Search, "Search") { searching = !searching; if (!searching) vm.filter.value = vm.filter.value.copy(query = "") }
+        ScreenHeader(tr("Tasks"), subtitle = tr("{0} for today", s.todayCount)) {
+            IconAction(HosIcons.Search, tr("Search")) { searching = !searching; if (!searching) vm.filter.value = vm.filter.value.copy(query = "") }
             IconAction(HosIcons.Plus, "New task") { nav.navigate(Routes.taskEdit()) }
         }
         LazyRow(
@@ -197,22 +206,24 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
         if (searching) {
             OutlinedTextField(
                 value = s.filter.query, onValueChange = { vm.filter.value = vm.filter.value.copy(query = it) },
-                placeholder = { Text("Search tasks", color = c.faint) }, singleLine = true, shape = PillShape, colors = fieldColors,
+                placeholder = { Text(tr("Search tasks"), color = c.faint) }, singleLine = true, shape = PillShape, colors = fieldColors,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
         } else if (s.filter.view != TaskView.DONE) {
             OutlinedTextField(
                 value = input, onValueChange = { input = it },
-                placeholder = { Text("Add a task…  !1 #tag tomorrow", color = c.faint) },
+                placeholder = { Text(tr("Add a task…  fri 5pm !1 #tag"), color = c.faint) },
                 singleLine = true, shape = PillShape, colors = fieldColors,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { vm.quickAdd(input); input = "" }),
-                trailingIcon = { IconAction(HosIcons.Plus, "Add") { vm.quickAdd(input); input = "" } },
+                trailingIcon = { IconAction(HosIcons.Plus, tr("Add")) { vm.quickAdd(input); input = "" } },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
 
-        LazyColumn(
+        if (s.filter.view == TaskView.CALENDAR && s.filter.listId == null) {
+            TaskCalendar(app, vm, nav, onReschedule = { rescheduleFor = it })
+        } else LazyColumn(
             modifier = Modifier.fillMaxSize().revealWhenLoaded(s.isLoaded),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
@@ -220,8 +231,8 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
                 item(key = "empty") {
                     EmptyState(
                         if (s.filter.view == TaskView.DONE) "list" else "sparkles",
-                        if (s.filter.view == TaskView.DONE) "Nothing completed yet" else "All clear",
-                        "Add a task above. Use !1–!4 for priority, #tag, and today or tomorrow.",
+                        if (s.filter.view == TaskView.DONE) tr("Nothing completed yet") else tr("All clear"),
+                        tr("Add a task above. Try \"Call mum fri 6pm\", \"Pay rent every month 1/12\", !1–!4 for priority and #tag."),
                     )
                 }
             }
@@ -230,7 +241,7 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
                 items(rows, key = { it.task.id }) { row ->
                     SwipeTaskRow(
                         row = row, today = vm.today,
-                        onToggle = { vm.toggle(row) { msg, undo -> snackbar?.show(msg, "Undo", undo) } },
+                        onToggle = { vm.toggle(row) { msg, undo -> snackbar?.show(msg, tr("Undo"), undo) } },
                         onReschedule = { rescheduleFor = row.task },
                         onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) },
                     )
@@ -241,7 +252,7 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
 
     rescheduleFor?.let { t ->
         ChoiceDialog(
-            "Reschedule", listOf("Today", "Tomorrow", "Next week", "Pick a date…", "No date"), -1,
+            tr("Reschedule"), listOf(tr("Today"), tr("Tomorrow"), tr("Next week"), tr("Pick a date…"), tr("No date")), -1,
             onPick = { i ->
                 when (i) {
                     0 -> vm.reschedule(t, vm.today)
@@ -255,6 +266,81 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
         )
     }
     pickDateFor?.let { t -> DayPickerDialog(t.dueEpochDay ?: vm.today, { vm.reschedule(t, it) }, { pickDateFor = null }) }
+}
+
+/** Month grid of due dates; tap a day to see and work its tasks. */
+@Composable
+private fun TaskCalendar(app: HosApplication, vm: TasksViewModel, nav: NavController, onReschedule: (Task) -> Unit) {
+    val c = HosTheme.colors
+    val snackbar = LocalSnackbar.current
+    val firstDow = app.prefs.settings.collectAsStateWithLifecycle(com.hos.app.core.datastore.AppSettings()).value.firstDayOfWeek
+    var month by rememberSaveable { mutableLongStateOf(LocalDate.ofEpochDay(vm.today).withDayOfMonth(1).toEpochDay()) }
+    var selected by vm::calendarDay
+    val m = LocalDate.ofEpochDay(month)
+    val end = m.plusMonths(1).toEpochDay()
+    val rows by remember(month) { app.database.taskDao().observeDueBetween(month, end) }.collectAsStateWithLifecycle(emptyList())
+    val byDay = remember(rows) { rows.groupBy { it.task.dueEpochDay!! } }
+    fun shift(by: Long) {
+        month = m.plusMonths(by).toEpochDay()
+        val newEnd = LocalDate.ofEpochDay(month).plusMonths(1).toEpochDay()
+        selected = if (vm.today in month until newEnd) vm.today else month
+    }
+    val dayRows = byDay[selected].orEmpty()
+
+    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        item(key = "cal") {
+            Column(Modifier.clip(ListRowShape).background(c.card).padding(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconAction(HosIcons.ChevronLeft, tr("Previous month"), { shift(-1) })
+                    Text(Dates.month(month), fontSize = 15.sp, color = c.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    IconAction(HosIcons.ChevronRight, tr("Next month"), { shift(1) })
+                }
+                Row {
+                    (0 until 7).forEach { i ->
+                        Text(java.time.DayOfWeek.of(firstDow).plus(i.toLong()).getDisplayName(java.time.format.TextStyle.NARROW, com.hos.app.core.i18n.I18n.locale),
+                            fontSize = 11.sp, color = c.faint, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
+                val lead = (m.dayOfWeek.value - firstDow + 7) % 7
+                val cells = List(lead) { null } + (month until end).toList()
+                cells.chunked(7).forEach { week ->
+                    Row {
+                        week.forEach { day ->
+                            if (day == null) Spacer(Modifier.weight(1f).height(44.dp))
+                            else {
+                                val open = byDay[day].orEmpty().count { it.task.completedAt == null }
+                                val any = byDay[day].orEmpty().isNotEmpty()
+                                val isSel = day == selected
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.weight(1f).height(44.dp).clip(CircleShape)
+                                        .background(if (isSel) c.sageSoft else androidx.compose.ui.graphics.Color.Transparent)
+                                        .clickable(onClickLabel = tr("Show tasks")) { selected = day }
+                                        .semantics { contentDescription = tr("{0}, {1} open tasks", Dates.relativeDay(day), open) },
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Text("${LocalDate.ofEpochDay(day).dayOfMonth}", fontSize = 14.sp,
+                                        color = when { day == vm.today -> c.sage; day < vm.today && open > 0 -> c.terra; else -> c.text })
+                                    Box(Modifier.size(5.dp).clip(CircleShape).background(when { open > 0 -> c.sage; any -> c.line; else -> androidx.compose.ui.graphics.Color.Transparent }))
+                                }
+                            }
+                        }
+                        repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        item(key = "dayTitle") { SectionTitle(Dates.relativeDay(selected)) }
+        if (dayRows.isEmpty()) item(key = "dayEmpty") { Text(tr("Nothing due this day."), fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
+        items(dayRows, key = { it.task.id }) { row ->
+            SwipeTaskRow(
+                row = row, today = vm.today,
+                onToggle = { vm.toggle(row) { msg, undo -> snackbar?.show(msg, tr("Undo"), undo) } },
+                onReschedule = { onReschedule(row.task) },
+                onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) },
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -311,7 +397,7 @@ fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -
             val meta = listOfNotNull(
                 t.dueEpochDay?.let { Dates.relativeDay(it) + (t.dueMinute?.let { m -> " " + Dates.time(m) } ?: "") },
                 t.repeatUnit?.let { "↻" },
-                t.remindAtMillis?.let { "Reminder" },
+                t.remindAtMillis?.let { tr("Reminder") },
                 row.habitName?.let { "◎ $it" },
                 row.listName,
                 if (row.subtaskCount > 0) "${row.subtaskDone}/${row.subtaskCount}" else null,
@@ -321,7 +407,7 @@ fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -
         }
         if (t.priority < 4) {
             Spacer(Modifier.width(6.dp))
-            Icon(HosIcons.Flag, "Priority ${t.priority}", tint = priorityColor(t.priority), modifier = Modifier.size(16.dp))
+            Icon(HosIcons.Flag, tr("Priority {0}", t.priority), tint = priorityColor(t.priority), modifier = Modifier.size(16.dp))
         }
     }
 }

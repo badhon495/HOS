@@ -3,6 +3,7 @@ package com.hos.app
 import android.app.Application
 import androidx.room.Room
 import com.hos.app.core.backup.BackupRepository
+import com.hos.app.core.database.ALL_MIGRATIONS
 import com.hos.app.core.database.AppDatabase
 import com.hos.app.core.database.HabitRepository
 import com.hos.app.core.database.MoneyRepository
@@ -10,11 +11,17 @@ import com.hos.app.core.database.Seed
 import com.hos.app.core.database.TaskRepository
 import com.hos.app.core.datastore.Keys
 import com.hos.app.core.datastore.PrefsRepository
+import com.hos.app.core.money.Receipts
+import com.hos.app.core.i18n.I18n
 import com.hos.app.core.notifications.Reminders
+import com.hos.app.core.widgets.refreshWidgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val STARTUP_DEFER_MS = 3_000L
 
 class HosApplication : Application() {
 
@@ -23,7 +30,9 @@ class HosApplication : Application() {
 
     // No fallbackToDestructiveMigration: this DB holds user data that can't be rebuilt.
     val database: AppDatabase by lazy {
-        Room.databaseBuilder(applicationContext, AppDatabase::class.java, "hos.db").build()
+        Room.databaseBuilder(applicationContext, AppDatabase::class.java, "hos.db")
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
     }
     val prefs by lazy { PrefsRepository(this) }
     val money by lazy { MoneyRepository(this, database.moneyDao(), prefs) }
@@ -33,20 +42,32 @@ class HosApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        I18n.apply(I18n.saved(this))
         if (BuildConfig.DEBUG) enableStrictMode()
         Reminders.ensureChannels(this)
         applicationScope.launch(Dispatchers.IO) {
             if (database.moneyDao().categoryCount() == 0) database.moneyDao().insertCategories(Seed.categories)
             if (database.taskDao().listCount() == 0) database.taskDao().insertLists(Seed.lists)
             money.generateRecurring()
+            // Housekeeping waits until the first screen has drawn, so it doesn't compete with startup.
+            delay(STARTUP_DEFER_MS)
+            money.scheduleBills()
+            prefs.current().let { Reminders.scheduleReview(this@HosApplication, it.firstDayOfWeek, it.weeklyReview) }
             money.checkBudgetAlerts()
             runAutoBackupIfDue()
+            Receipts.cleanup(this@HosApplication, database.moneyDao().photoPaths())
+        }
+        applicationScope.launch {
+            delay(STARTUP_DEFER_MS)
+            refreshWidgets(this@HosApplication)
         }
     }
 
     suspend fun rescheduleAll() {
         database.habitDao().habitsWithReminders().forEach { Reminders.scheduleHabit(this, it) }
         database.taskDao().pendingReminders(System.currentTimeMillis()).forEach { Reminders.scheduleTask(this, it) }
+        money.scheduleBills()
+        prefs.current().let { Reminders.scheduleReview(this, it.firstDayOfWeek, it.weeklyReview) }
     }
 
     private suspend fun runAutoBackupIfDue() {

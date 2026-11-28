@@ -58,6 +58,17 @@ interface MoneyDao {
     @Query("$TXN_ROW_SELECT WHERE t.epochMillis >= :from AND t.epochMillis < :to ORDER BY t.epochMillis DESC, t.id DESC")
     fun observeBetween(from: Long, to: Long): Flow<List<TxnRow>>
 
+    /** Income/expense in main currency; aggregated in SQL so Home never loads a month of rows. */
+    @Query(
+        """
+        SELECT CAST(COALESCE(ROUND(SUM(CASE WHEN t.type = 1 THEN t.amountMinor * w.rateToMain ELSE 0 END)), 0) AS INTEGER) AS income,
+               CAST(COALESCE(ROUND(SUM(CASE WHEN t.type = 0 THEN t.amountMinor * w.rateToMain ELSE 0 END)), 0) AS INTEGER) AS expense
+        FROM txn t JOIN wallet w ON w.id = t.walletId
+        WHERE t.epochMillis >= :from AND t.epochMillis < :to
+        """
+    )
+    fun observeTotals(from: Long, to: Long): Flow<MonthTotals>
+
     @Query("$TXN_ROW_SELECT WHERE t.epochMillis >= :from AND t.epochMillis < :to")
     suspend fun between(from: Long, to: Long): List<TxnRow>
 
@@ -72,6 +83,8 @@ interface MoneyDao {
     // Recurring
     @Query("SELECT * FROM recurring ORDER BY nextMillis") fun observeRecurring(): Flow<List<RecurringTxn>>
     @Query("SELECT * FROM recurring WHERE nextMillis <= :now") suspend fun dueRecurring(now: Long): List<RecurringTxn>
+    @Query("SELECT * FROM recurring") suspend fun allRecurring(): List<RecurringTxn>
+    @Query("SELECT * FROM recurring WHERE id = :id") suspend fun recurring(id: Long): RecurringTxn?
     @Upsert suspend fun upsertRecurring(r: RecurringTxn): Long
     @Delete suspend fun deleteRecurring(r: RecurringTxn)
 
@@ -87,6 +100,18 @@ interface MoneyDao {
     @Query("SELECT * FROM budget WHERE id = :id") suspend fun budget(id: Long): Budget?
     @Upsert suspend fun upsertBudget(b: Budget): Long
     @Delete suspend fun deleteBudget(b: Budget)
+
+    @Query("SELECT photoPath FROM txn WHERE photoPath IS NOT NULL") suspend fun photoPaths(): List<String>
+
+    // Debts
+    @Query("SELECT * FROM debt ORDER BY settledAt IS NOT NULL, settledAt DESC, dueEpochDay IS NULL, dueEpochDay, createdAt DESC")
+    fun observeDebts(): Flow<List<Debt>>
+    @Upsert suspend fun upsertDebt(d: Debt): Long
+    @Delete suspend fun deleteDebt(d: Debt)
+
+    // Search
+    @Query("$TXN_ROW_SELECT WHERE t.title LIKE '%' || :q || '%' OR t.note LIKE '%' || :q || '%' OR t.tags LIKE '%' || :q || '%' OR c.name LIKE '%' || :q || '%' ORDER BY t.epochMillis DESC LIMIT 30")
+    suspend fun searchTxns(q: String): List<TxnRow>
 }
 
 @Dao
@@ -109,6 +134,13 @@ interface HabitDao {
     @Query("SELECT * FROM habit_entry WHERE habitId = :habitId AND epochDay = :day") suspend fun entry(habitId: Long, day: Long): HabitEntry?
     @Upsert suspend fun upsertEntry(e: HabitEntry)
     @Query("DELETE FROM habit_entry WHERE habitId = :habitId AND epochDay = :day") suspend fun deleteEntry(habitId: Long, day: Long)
+    @Query("SELECT * FROM habit_entry WHERE habitId = :habitId AND notes != '' ORDER BY epochDay DESC")
+    fun observeNotes(habitId: Long): Flow<List<HabitEntry>>
+
+    @Query("SELECT * FROM habit WHERE name LIKE '%' || :q || '%' OR question LIKE '%' || :q || '%' ORDER BY isArchived, name LIMIT 20")
+    suspend fun searchHabits(q: String): List<Habit>
+    @Query("SELECT * FROM goal WHERE title LIKE '%' || :q || '%' OR why LIKE '%' || :q || '%' ORDER BY isArchived, title LIMIT 20")
+    suspend fun searchGoals(q: String): List<LifeGoal>
 }
 
 private const val TASK_ROW_SELECT = """
@@ -142,10 +174,14 @@ interface TaskDao {
     @Query("SELECT * FROM task WHERE parentId = :parentId ORDER BY completedAt IS NOT NULL, position, id")
     fun observeSubtasks(parentId: Long): Flow<List<Task>>
 
+    @Query("$TASK_ROW_SELECT WHERE h.goalId = :goalId AND t.parentId IS NULL ORDER BY t.completedAt IS NOT NULL, t.completedAt DESC, t.priority, t.id")
+    fun observeForGoal(goalId: Long): Flow<List<TaskRow>>
+
     @Query("$TASK_ROW_SELECT WHERE t.habitId = :habitId AND t.parentId IS NULL ORDER BY t.completedAt IS NOT NULL, t.priority, t.id")
     fun observeForHabit(habitId: Long): Flow<List<TaskRow>>
 
     @Query("SELECT * FROM task WHERE id = :id") suspend fun task(id: Long): Task?
+    @Query("SELECT * FROM task WHERE id = :id") fun observeTask(id: Long): Flow<Task?>
     @Query("SELECT * FROM task WHERE completedAt IS NULL AND remindAtMillis > :now") suspend fun pendingReminders(now: Long): List<Task>
     @Upsert suspend fun upsertTask(t: Task): Long
     @Delete suspend fun deleteTask(t: Task)
@@ -156,6 +192,14 @@ interface TaskDao {
     @Delete suspend fun deleteList(l: TaskList)
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertLists(l: List<TaskList>)
     @Query("SELECT COUNT(*) FROM task_list") suspend fun listCount(): Int
+
+    @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.dueEpochDay >= :from AND t.dueEpochDay < :to $TASK_ORDER")
+    fun observeDueBetween(from: Long, to: Long): Flow<List<TaskRow>>
+    @Query("SELECT COUNT(*) FROM task WHERE parentId IS NULL AND completedAt >= :from AND completedAt < :to")
+    suspend fun doneBetween(from: Long, to: Long): Int
+    @Query("UPDATE task SET spentMinutes = spentMinutes + :minutes WHERE id = :id") suspend fun addSpent(id: Long, minutes: Int)
+    @Query("$TASK_ROW_SELECT WHERE t.title LIKE '%' || :q || '%' OR t.notes LIKE '%' || :q || '%' OR t.tags LIKE '%' || :q || '%' ORDER BY t.completedAt IS NOT NULL, t.id DESC LIMIT 30")
+    suspend fun search(q: String): List<TaskRow>
 }
 
 /** Full-table access for backup/restore only. */
@@ -168,6 +212,9 @@ interface BackupDao {
     @Query("SELECT * FROM budget") suspend fun budgets(): List<Budget>
     @Query("SELECT * FROM goal") suspend fun goals(): List<LifeGoal>
     @Query("SELECT * FROM habit") suspend fun habits(): List<Habit>
+    @Query("SELECT * FROM debt") suspend fun debts(): List<Debt>
+    @Insert suspend fun insertDebts(x: List<Debt>)
+    @Query("DELETE FROM debt") suspend fun clearDebts()
     @Query("SELECT * FROM habit_entry") suspend fun entries(): List<HabitEntry>
     @Query("SELECT * FROM task_list") suspend fun lists(): List<TaskList>
     @Query("SELECT * FROM task ORDER BY parentId IS NOT NULL, id") suspend fun tasks(): List<Task>

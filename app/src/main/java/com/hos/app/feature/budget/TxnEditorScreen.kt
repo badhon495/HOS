@@ -1,5 +1,20 @@
 package com.hos.app.feature.budget
 
+import com.hos.app.core.i18n.tr
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import com.hos.app.core.money.Receipts
 import com.hos.app.ui.appIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -77,7 +92,7 @@ import com.hos.app.ui.theme.DisplayNumberStyle
 import com.hos.app.ui.theme.HosTheme
 import kotlinx.coroutines.launch
 
-private val repeatLabels = listOf("Doesn't repeat", "Daily", "Weekly", "Monthly", "Yearly")
+private val repeatLabels = listOf(tr("Doesn't repeat"), tr("Daily"), tr("Weekly"), tr("Monthly"), tr("Yearly"))
 
 @Composable
 fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -> Unit) {
@@ -106,12 +121,20 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
     var existing by remember { mutableStateOf<Txn?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
+    var photo by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingShot by rememberSaveable { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) photo = pendingShot }
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch { runCatching { Receipts.copyFrom(context, uri) }.onSuccess { photo = it }.onFailure { snackbar?.show(tr("Couldn't add that image")) } }
+    }
 
     LaunchedEffect(id) {
         if (id != 0L) dao.txn(id)?.let { t ->
             existing = t; type = t.type; expr = Money.toInput(t.amountMinor); walletId = t.walletId; toWalletId = t.toWalletId
             toAmount = t.toAmountMinor?.let { Money.toInput(it) } ?: ""; categoryId = t.categoryId; title = t.title; note = t.note
-            tags = t.tags; millis = t.epochMillis
+            tags = t.tags; millis = t.epochMillis; photo = t.photoPath
         }
     }
     LaunchedEffect(wallets) {
@@ -136,7 +159,7 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
             toAmountMinor = if (crossCurrency) Expression.evaluate(toAmount)?.let { Money.toMinor(it) } else null,
             categoryId = if (type == TxnType.TRANSFER) null else categoryId,
             title = title.trim(), note = note.trim(), tags = tags.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(","),
-            epochMillis = millis, recurringId = existing?.recurringId,
+            epochMillis = millis, recurringId = existing?.recurringId, photoPath = photo,
         )
         app.applicationScope.launch {
             app.money.saveTxn(t)
@@ -144,7 +167,7 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
                 val unit = repeat - 1
                 val day = Dates.dayOf(millis)
                 val next = Dates.startOfDay(Dates.plus(day, unit, 1)) + (millis - Dates.startOfDay(day))
-                dao.upsertRecurring(
+                app.money.saveRecurring(
                     RecurringTxn(type = t.type, amountMinor = t.amountMinor, walletId = t.walletId, toWalletId = t.toWalletId, categoryId = t.categoryId,
                         title = t.title, note = t.note, tags = t.tags, unit = unit, every = 1, nextMillis = next),
                 )
@@ -154,10 +177,10 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
     }
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
-        ScreenHeader(if (id == 0L) "New record" else "Edit record", onBack = onBack) {
-            if (existing != null) IconAction(HosIcons.Trash, "Delete", { dialog = "delete" }, tint = c.terra)
+        ScreenHeader(if (id == 0L) tr("New record") else tr("Edit record"), onBack = onBack) {
+            if (existing != null) IconAction(HosIcons.Trash, tr("Delete"), { dialog = "delete" }, tint = c.terra)
         }
-        Segmented(listOf("Expense", "Income", "Transfer"), type, { type = it; categoryId = null }, Modifier.padding(horizontal = 16.dp))
+        Segmented(listOf(tr("Expense"), tr("Income"), tr("Transfer")), type, { type = it; categoryId = null }, Modifier.padding(horizontal = 16.dp))
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             // System keyboard; ASCII + - * / still work for quick sums on keyboards that have them.
@@ -175,7 +198,7 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
                     cursorBrush = SolidColor(amountColor),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
-                    modifier = Modifier.weight(1f).focusRequester(amountFocus).semantics { contentDescription = "Amount" },
+                    modifier = Modifier.weight(1f).focusRequester(amountFocus).semantics { contentDescription = tr("Amount") },
                     decorationBox = { inner ->
                         Box(contentAlignment = Alignment.CenterEnd) {
                             if (expr.isEmpty()) Text("0", style = DisplayNumberStyle, color = c.faint)
@@ -188,38 +211,44 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
                 Text("= ${Money.format(amountMinor, settings.currencySymbol, settings.symbolAfter)}", color = c.dim, fontSize = 14.sp, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth())
             }
 
-            Text(if (type == TxnType.TRANSFER) "From" else "Wallet", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+            Text(if (type == TxnType.TRANSFER) tr("From") else tr("Wallet"), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(activeWallets, key = { it.wallet.id }) { w -> HosChip(w.wallet.name, w.wallet.id == walletId, { walletId = w.wallet.id }, icon = w.wallet.emoji) }
             }
             if (type == TxnType.TRANSFER) {
-                Text("To", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                Text(tr("To"), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(activeWallets.filter { it.wallet.id != walletId }, key = { it.wallet.id }) { w ->
                         HosChip(w.wallet.name, w.wallet.id == toWalletId, { toWalletId = w.wallet.id }, icon = w.wallet.emoji)
                     }
                 }
-                if (crossCurrency) HosTextField(toAmount, { toAmount = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Amount received (${toWallet!!.currency})",
+                if (crossCurrency) HosTextField(toAmount, { toAmount = it.filter { ch -> ch.isDigit() || ch == '.' } }, tr("Amount received ({0})", toWallet!!.currency),
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
             } else {
-                Text("Category", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                Text(tr("Category"), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                 CategoryGrid(cats, categoryId) { categoryId = if (categoryId == it) null else it }
             }
 
-            ValueRow("Date", Dates.relativeDay(Dates.dayOf(millis)) + " · " + Dates.time(Dates.minuteOfDay(millis)), { dialog = "date" }, HosIcons.Calendar)
-            HosTextField(title, { title = it }, "Title (optional)")
+            ValueRow(tr("Date"), Dates.relativeDay(Dates.dayOf(millis)) + " · " + Dates.time(Dates.minuteOfDay(millis)), { dialog = "date" }, HosIcons.Calendar)
+            HosTextField(title, { title = it }, tr("Title (optional)"))
             if (suggestions.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(suggestions) { s -> HosChip(s, false, { title = s }) } }
             }
-            HosTextField(note, { note = it }, "Note", singleLine = false)
-            HosTextField(tags, { tags = it }, "Tags (comma separated)")
-            if (existing == null) ValueRow("Repeat", repeatLabels[repeat], { dialog = "repeat" }, HosIcons.Repeat)
+            HosTextField(note, { note = it }, tr("Note"), singleLine = false)
+            HosTextField(tags, { tags = it }, tr("Tags (comma separated)"))
+            if (existing == null) ValueRow(tr("Repeat"), repeatLabels[repeat], { dialog = "repeat" }, HosIcons.Repeat)
+            ReceiptRow(
+                photo,
+                onTake = { Receipts.newName().also { pendingShot = it; takePhoto.launch(Receipts.uriFor(context, it)) } },
+                onPick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                onRemove = { photo = null },
+            )
             Spacer(Modifier.height(12.dp))
         }
 
         PillButton(
-            if (existing == null) "Save" else "Update", {
-                if (!valid && amountMinor > 0 && type == TxnType.TRANSFER) snackbar?.show("Pick a different wallet to transfer to")
+            if (existing == null) tr("Save") else tr("Update"), {
+                if (!valid && amountMinor > 0 && type == TxnType.TRANSFER) snackbar?.show(tr("Pick a different wallet to transfer to"))
                 save()
             },
             Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 4.dp),
@@ -230,11 +259,42 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
     when (dialog) {
         "date" -> DayPickerDialog(Dates.dayOf(millis), { d -> millis = Dates.millis(d, Dates.minuteOfDay(millis)); dialog = "time" }, { if (dialog == "date") dialog = null })
         "time" -> MinutePickerDialog(Dates.minuteOfDay(millis), { m -> millis = Dates.millis(Dates.dayOf(millis), m) }, { dialog = null })
-        "repeat" -> ChoiceDialog("Repeat", repeatLabels, repeat, { repeat = it }, { dialog = null })
-        "delete" -> ConfirmDialog("Delete record?", "The wallet balance will update.", "Delete", {
+        "repeat" -> ChoiceDialog(tr("Repeat"), repeatLabels, repeat, { repeat = it }, { dialog = null })
+        "delete" -> ConfirmDialog(tr("Delete record?"), tr("The wallet balance will update."), tr("Delete"), {
             existing?.let { t -> app.applicationScope.launch { app.money.deleteTxns(listOf(t.id)) } }
             onBack()
         }, { dialog = null })
+    }
+}
+
+@Composable
+private fun ReceiptRow(photo: String?, onTake: () -> Unit, onPick: () -> Unit, onRemove: () -> Unit) {
+    val c = HosTheme.colors
+    val context = LocalContext.current
+    var full by remember { mutableStateOf(false) }
+    Text(tr("Receipt"), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+    if (photo == null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HosChip(tr("Take photo"), false, onTake, icon = "receipt")
+            HosChip(tr("Choose image"), false, onPick)
+        }
+        return
+    }
+    val thumb by produceState<ImageBitmap?>(null, photo) { value = Receipts.load(context, photo, 256) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(72.dp).clip(RoundedCornerShape(14.dp)).background(c.card).clickable(onClickLabel = tr("View receipt")) { full = true }) {
+            thumb?.let { Image(it, tr("Receipt photo"), Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+        Spacer(Modifier.width(12.dp))
+        HosChip(tr("Remove"), false, onRemove)
+    }
+    if (full) {
+        val big by produceState<ImageBitmap?>(null, photo) { value = Receipts.load(context, photo, 2048) }
+        Dialog(onDismissRequest = { full = false }) {
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.card).clickable { full = false }) {
+                big?.let { Image(it, tr("Receipt photo"), Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth) }
+            }
+        }
     }
 }
 

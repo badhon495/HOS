@@ -1,5 +1,7 @@
 package com.hos.app.core.notifications
 
+import com.hos.app.core.i18n.tr
+
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -16,6 +18,9 @@ import com.hos.app.MainActivity
 import com.hos.app.R
 import com.hos.app.core.database.Habit
 import com.hos.app.core.database.HabitKind
+import com.hos.app.core.database.RecurringTxn
+import com.hos.app.core.database.TxnType
+import com.hos.app.core.time.Dates
 import com.hos.app.core.database.Task
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -25,11 +30,15 @@ object Reminders {
     const val CH_HABITS = "habits"
     const val CH_TASKS = "tasks"
     const val CH_BUDGET = "budget"
+    const val CH_BILLS = "bills"
+    const val CH_REVIEW = "review"
 
     const val ACTION_HABIT = "com.hos.app.HABIT_REMINDER"
     const val ACTION_HABIT_DONE = "com.hos.app.HABIT_DONE"
     const val ACTION_TASK = "com.hos.app.TASK_REMINDER"
     const val ACTION_TASK_DONE = "com.hos.app.TASK_DONE"
+    const val ACTION_BILL = "com.hos.app.BILL_REMINDER"
+    const val ACTION_REVIEW = "com.hos.app.WEEKLY_REVIEW"
     const val EXTRA_ID = "id"
 
     private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -37,14 +46,18 @@ object Reminders {
     fun habitCode(id: Long) = (id * 10 + 1).toInt()
     fun taskCode(id: Long) = (id * 10 + 2).toInt()
     fun budgetCode(id: Long) = (id * 10 + 3).toInt()
+    fun billCode(id: Long) = (id * 10 + 4).toInt()
+    const val REVIEW_CODE = 9
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannels(
             listOf(
-                NotificationChannel(CH_HABITS, "Habit reminders", NotificationManager.IMPORTANCE_DEFAULT),
-                NotificationChannel(CH_TASKS, "Task reminders", NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(CH_BUDGET, "Budget alerts", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_HABITS, tr("Habit reminders"), NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_TASKS, tr("Task reminders"), NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(CH_BUDGET, tr("Budget alerts"), NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_BILLS, tr("Bill reminders"), NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_REVIEW, tr("Weekly review"), NotificationManager.IMPORTANCE_LOW),
             ),
         )
     }
@@ -97,6 +110,40 @@ object Reminders {
         NotificationManagerCompat.from(context).cancel(taskCode(id))
     }
 
+    /** Recurring expenses: a reminder at 9:00 the day before [occurrence]. */
+    fun scheduleBill(context: Context, r: RecurringTxn, occurrence: Long = r.nextMillis) {
+        val pi = receiverIntent(context, ACTION_BILL, r.id, billCode(r.id))
+        val at = Dates.startOfDay(Dates.dayOf(occurrence) - 1) + 9 * 3_600_000L
+        val ended = r.endMillis != null && occurrence > r.endMillis
+        if (r.type != TxnType.EXPENSE || ended || at <= System.currentTimeMillis()) { alarm(context).cancel(pi); return }
+        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+    }
+
+    fun cancelBill(context: Context, id: Long) = alarm(context).cancel(receiverIntent(context, ACTION_BILL, id, billCode(id)))
+
+    /** Weekly review nudge: the evening before the week starts (e.g. Friday 19:00 when weeks start Saturday). */
+    fun scheduleReview(context: Context, firstDayOfWeek: Int, enabled: Boolean) {
+        val pi = receiverIntent(context, ACTION_REVIEW, 0, REVIEW_CODE)
+        if (!enabled) { alarm(context).cancel(pi); return }
+        val lastDay = java.time.DayOfWeek.of(firstDayOfWeek).minus(1)
+        var at = LocalDateTime.now().with(java.time.temporal.TemporalAdjusters.nextOrSame(lastDay)).withHour(19).withMinute(0).withSecond(0).withNano(0)
+        if (!at.isAfter(LocalDateTime.now())) at = at.plusWeeks(1)
+        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
+    }
+
+    @Suppress("MissingPermission")
+    fun showSimple(context: Context, channel: String, code: Int, title: String, text: String, open: String) {
+        if (!canPost(context)) return
+        val n = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(openApp(context, open))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(code, n)
+    }
+
     fun canPost(context: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
@@ -115,11 +162,11 @@ object Reminders {
         val b = NotificationCompat.Builder(context, CH_HABITS)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle(h.name)
-            .setContentText(h.question.ifBlank { "Time for ${h.name}" })
+            .setContentText(h.question.ifBlank { tr("Time for {0}", h.name) })
             .setContentIntent(openApp(context, MainActivity.OPEN_HABITS))
             .setAutoCancel(true)
         if (h.kind == HabitKind.YES_NO) {
-            b.addAction(0, "Done", receiverIntent(context, ACTION_HABIT_DONE, h.id, habitCode(h.id) + 5))
+            b.addAction(0, tr("Done"), receiverIntent(context, ACTION_HABIT_DONE, h.id, habitCode(h.id) + 5))
         }
         NotificationManagerCompat.from(context).notify(habitCode(h.id), b.build())
     }
@@ -130,9 +177,9 @@ object Reminders {
         val n = NotificationCompat.Builder(context, CH_TASKS)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle(t.title)
-            .setContentText(t.notes.ifBlank { "Task reminder" })
+            .setContentText(t.notes.ifBlank { tr("Task reminder") })
             .setContentIntent(openApp(context, MainActivity.OPEN_TASKS))
-            .addAction(0, "Complete", receiverIntent(context, ACTION_TASK_DONE, t.id, taskCode(t.id) + 5))
+            .addAction(0, tr("Complete"), receiverIntent(context, ACTION_TASK_DONE, t.id, taskCode(t.id) + 5))
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(taskCode(t.id), n)

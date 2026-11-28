@@ -1,5 +1,7 @@
 package com.hos.app.core.database
 
+import com.hos.app.core.i18n.tr
+
 import android.content.Context
 import com.hos.app.core.datastore.PrefsRepository
 import com.hos.app.core.habits.HabitMath
@@ -7,6 +9,7 @@ import com.hos.app.core.money.BudgetMath
 import com.hos.app.core.money.Money
 import com.hos.app.core.notifications.Reminders
 import com.hos.app.core.time.Dates
+import java.time.LocalDate
 
 class MoneyRepository(
     private val context: Context,
@@ -20,6 +23,42 @@ class MoneyRepository(
     }
 
     suspend fun deleteTxns(ids: List<Long>) = dao.deleteTxns(ids)
+
+    suspend fun saveRecurring(r: RecurringTxn) {
+        val id = dao.upsertRecurring(r)
+        Reminders.scheduleBill(context, r.copy(id = if (r.id == 0L) id else r.id))
+    }
+
+    suspend fun deleteRecurring(r: RecurringTxn) {
+        Reminders.cancelBill(context, r.id)
+        dao.deleteRecurring(r)
+    }
+
+    suspend fun scheduleBills() = dao.allRecurring().forEach { Reminders.scheduleBill(context, it) }
+
+    /** New debt; with a wallet, the money moves now (lent = out, borrowed = in). */
+    suspend fun addDebt(d: Debt, walletId: Long?) {
+        dao.upsertDebt(d)
+        if (walletId != null) saveTxn(debtTxn(d, walletId, settling = false))
+    }
+
+    /** Marks paid; with a wallet, the repayment is recorded there. */
+    suspend fun settleDebt(d: Debt, walletId: Long?) {
+        dao.upsertDebt(d.copy(settledAt = System.currentTimeMillis()))
+        if (walletId != null) saveTxn(debtTxn(d, walletId, settling = true))
+    }
+
+    private fun debtTxn(d: Debt, walletId: Long, settling: Boolean): Txn {
+        val incoming = d.iOwe != settling // borrowing, or being paid back
+        val title = when {
+            !settling && d.iOwe -> tr("Borrowed from {0}", d.person)
+            !settling -> tr("Lent to {0}", d.person)
+            d.iOwe -> tr("Paid back {0}", d.person)
+            else -> tr("{0} paid back", d.person)
+        }
+        return Txn(type = if (incoming) TxnType.INCOME else TxnType.EXPENSE, amountMinor = d.amountMinor, walletId = walletId,
+            title = title, tags = "debt", epochMillis = System.currentTimeMillis())
+    }
 
     /** Wallet with transactions can't be deleted (FK RESTRICT) — archive instead. */
     suspend fun deleteWalletIfUnused(w: Wallet): Boolean {
@@ -42,8 +81,7 @@ class MoneyRepository(
                     categoryId = r.categoryId, title = r.title, note = r.note, tags = r.tags,
                     epochMillis = next, recurringId = r.id,
                 )
-                val day = Dates.dayOf(next)
-                next = Dates.startOfDay(Dates.plus(day, r.unit, r.every.toLong())) + (next - Dates.startOfDay(day))
+                next = r.occurrenceAfter(next)
             }
             r.copy(nextMillis = next)
         }
@@ -66,8 +104,8 @@ class MoneyRepository(
             if (level > sent) {
                 if (s.budgetAlerts) {
                     val left = Money.format(b.targetMinor - spent, s.currencySymbol, s.symbolAfter)
-                    val (title, text) = if (level == 2) "${b.name}: over budget" to "Spent ${Money.format(spent, s.currencySymbol, s.symbolAfter)} of ${Money.format(b.targetMinor, s.currencySymbol, s.symbolAfter)}"
-                    else "${b.name}: ${b.alertPercent}% used" to "$left left this cycle"
+                    val (title, text) = if (level == 2) tr("{0}: over budget", b.name) to tr("Spent {0} of {1}", Money.format(spent, s.currencySymbol, s.symbolAfter), Money.format(b.targetMinor, s.currencySymbol, s.symbolAfter))
+                    else tr("{0}: {1}% used", b.name, b.alertPercent) to tr("{0} left this cycle", left)
                     Reminders.showBudget(context, b.id, title, text)
                 }
                 dao.upsertBudget(b.copy(lastAlertLevel = level, lastAlertCycleStart = cycle.startDay))
@@ -124,7 +162,15 @@ class HabitRepository(private val context: Context, val dao: HabitDao) {
         HabitMath.compute(h, dao.entries(h.id), today).doneToday
 }
 
-data class QuickAdd(val title: String, val priority: Int, val dueEpochDay: Long?, val tags: String)
+data class QuickAdd(
+    val title: String,
+    val priority: Int,
+    val dueEpochDay: Long?,
+    val tags: String,
+    val dueMinute: Int? = null,
+    val repeatUnit: Int? = null,
+    val repeatEvery: Int = 1,
+)
 
 class TaskRepository(private val context: Context, val dao: TaskDao) {
 
@@ -148,6 +194,21 @@ class TaskRepository(private val context: Context, val dao: TaskDao) {
         return save(next)
     }
 
+    /** Stops the running focus timer, adding the elapsed minutes (at least 1) to its task. */
+    suspend fun stopFocus(prefs: PrefsRepository, now: Long = System.currentTimeMillis()) {
+        val s = prefs.current()
+        if (s.focusTaskId == 0L) return
+        val minutes = ((now - s.focusStartedAt) / 60_000L).toInt().coerceAtLeast(1)
+        dao.addSpent(s.focusTaskId, minutes)
+        prefs.startFocus(0L, 0L)
+    }
+
+    /** Starts timing [taskId]; a timer already running on another task is logged first. */
+    suspend fun startFocus(prefs: PrefsRepository, taskId: Long) {
+        stopFocus(prefs)
+        prefs.startFocus(taskId, System.currentTimeMillis())
+    }
+
     suspend fun uncomplete(t: Task) {
         dao.setCompleted(t.id, null)
         Reminders.scheduleTask(context, t.copy(completedAt = null))
@@ -165,23 +226,111 @@ class TaskRepository(private val context: Context, val dao: TaskDao) {
             )
         }
 
-        /** "Pay rent tomorrow !1 #home" → title, P1, due tomorrow, tag home. */
+        private val weekdays = mapOf(
+            "monday" to 1, "mon" to 1, "tuesday" to 2, "tue" to 2, "tues" to 2, "wednesday" to 3,
+            "thursday" to 4, "thu" to 4, "thur" to 4, "thurs" to 4, "friday" to 5, "fri" to 5, "saturday" to 6, "sunday" to 7,
+        ) // "wed", "sat", "sun" left out: too often real words in a title
+        private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+        private val timeRx = Regex("""(\d{1,2})(?::(\d{2}))?(am|pm)|(\d{1,2}):(\d{2})""")
+        private val slashDateRx = Regex("""(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?""")
+
+        private fun unitOf(w: String?): Int? = when (w?.removeSuffix("s")) {
+            "day", "d" -> PeriodUnit.DAY
+            "week", "w", "wk" -> PeriodUnit.WEEK
+            "month", "mo" -> PeriodUnit.MONTH
+            "year", "y", "yr" -> PeriodUnit.YEAR
+            else -> null
+        }
+
+        private fun month(w: String?): Int? =
+            w?.takeIf { it.length >= 3 }?.let { m -> months.indexOfFirst { m.startsWith(it) && it.startsWith(m.take(3)) } }?.takeIf { it >= 0 }?.plus(1)
+
+        private fun minuteOf(w: String): Int? {
+            val m = timeRx.matchEntire(w) ?: return null
+            val g = m.groupValues
+            return if (g[3].isNotEmpty()) {
+                val h = g[1].toInt(); val min = g[2].ifEmpty { "0" }.toInt()
+                if (h !in 1..12 || min > 59) null else (h % 12 + if (g[3] == "pm") 12 else 0) * 60 + min
+            } else {
+                val h = g[4].toInt(); val min = g[5].toInt()
+                if (h > 23 || min > 59) null else h * 60 + min
+            }
+        }
+
+        /** Day/month without a year: this year, or next year if already past. */
+        private fun dayMonth(today: LocalDate, day: Int, month: Int, year: Int?): Long? = runCatching {
+            val y = year?.let { if (it < 100) 2000 + it else it }
+            var d = LocalDate.of(y ?: today.year, month, day)
+            if (y == null && d.isBefore(today)) d = d.plusYears(1)
+            d.toEpochDay()
+        }.getOrNull()
+
+        /**
+         * tr("Pay rent every month 1/12 9am !1 #home") → title, P1, due, time, repeat, tag.
+         * Understands today/tomorrow, weekdays, next <weekday|week|month>, in N days/weeks/months,
+         * 25/12, dec 25, 3pm, 15:30, at 5pm, daily/weekly/monthly/yearly, every [N] <unit|weekday>.
+         */
         fun parseQuickAdd(input: String, today: Long): QuickAdd {
+            val words = input.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+            val lower = words.map { it.lowercase().trimEnd(',', '.') }
+            val used = BooleanArray(words.size)
+            val date = LocalDate.ofEpochDay(today)
             var priority = 4
             var due: Long? = null
+            var minute: Int? = null
+            var unit: Int? = null
+            var every = 1
             val tags = ArrayList<String>()
-            val words = ArrayList<String>()
-            for (w in input.trim().split(Regex("\\s+"))) {
-                val lower = w.lowercase()
+            var i = 0
+            while (i < words.size) {
+                val w = lower[i]
+                val n = lower.getOrNull(i + 1)
+                val n2 = lower.getOrNull(i + 2)
+                fun take(k: Int) { for (j in i until i + k) used[j] = true; i += k }
+                fun weekdayFrom(name: String?, strictlyAfter: Boolean): Long? = weekdays[name]?.let { dow ->
+                    val adj = if (strictlyAfter) java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.of(dow))
+                    else java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.of(dow))
+                    date.with(adj).toEpochDay()
+                }
                 when {
-                    lower.matches(Regex("![1-4]")) -> priority = lower[1].digitToInt()
-                    lower.startsWith("#") && lower.length > 1 -> tags += w.substring(1).replace(",", "")
-                    lower == "today" -> due = today
-                    lower == "tomorrow" || lower == "tmr" -> due = today + 1
-                    w.isNotEmpty() -> words += w
+                    w.matches(Regex("![1-4]")) -> { priority = w[1].digitToInt(); take(1) }
+                    w.startsWith("#") && w.length > 1 -> { tags += words[i].substring(1).trimEnd(',', '.'); take(1) }
+                    w == "today" || w == "tod" -> { due = today; take(1) }
+                    w == "tomorrow" || w == "tmr" || w == "tmrw" -> { due = today + 1; take(1) }
+                    w == "daily" -> { unit = PeriodUnit.DAY; take(1) }
+                    w == "weekly" -> { unit = PeriodUnit.WEEK; take(1) }
+                    w == "monthly" -> { unit = PeriodUnit.MONTH; take(1) }
+                    w == "yearly" -> { unit = PeriodUnit.YEAR; take(1) }
+                    w == "every" && n?.toIntOrNull() != null && unitOf(n2) != null -> { every = n.toInt().coerceAtLeast(1); unit = unitOf(n2); take(3) }
+                    w == "every" && unitOf(n) != null -> { unit = unitOf(n); take(2) }
+                    w == "every" && weekdays[n] != null -> { unit = PeriodUnit.WEEK; due = weekdayFrom(n, false); take(2) }
+                    w == "next" && weekdays[n] != null -> { due = weekdayFrom(n, true); take(2) }
+                    w == "next" && n == "week" -> { due = today + 7; take(2) }
+                    w == "next" && n == "month" -> { due = date.plusMonths(1).toEpochDay(); take(2) }
+                    w == "in" && n?.toIntOrNull() != null && unitOf(n2) != null -> { due = Dates.plus(today, unitOf(n2)!!, n.toLong()); take(3) }
+                    weekdays[w] != null -> { due = weekdayFrom(w, false); take(1) }
+                    w == "at" && n != null && minuteOf(n) != null -> { minute = minuteOf(n); take(2) }
+                    minuteOf(w) != null -> { minute = minuteOf(w); take(1) }
+                    slashDateRx.matches(w) -> {
+                        val g = slashDateRx.matchEntire(w)!!.groupValues
+                        val d = dayMonth(date, g[1].toInt(), g[2].toInt(), g[3].toIntOrNull())
+                        if (d != null) { due = d; take(1) } else i++
+                    }
+                    month(w) != null && n?.toIntOrNull() != null -> {
+                        val d = dayMonth(date, n.toInt(), month(w)!!, null)
+                        if (d != null) { due = d; take(2) } else i++
+                    }
+                    w.toIntOrNull() != null && month(n) != null -> {
+                        val d = dayMonth(date, w.toInt(), month(n)!!, null)
+                        if (d != null) { due = d; take(2) } else i++
+                    }
+                    else -> i++
                 }
             }
-            return QuickAdd(words.joinToString(" "), priority, due, tags.joinToString(","))
+            // A time or a repeat with no date means starting today.
+            if (due == null && (minute != null || unit != null)) due = today
+            val title = words.filterIndexed { j, _ -> !used[j] }.joinToString(" ")
+            return QuickAdd(title, priority, due, tags.joinToString(","), minute, unit, every)
         }
     }
 }

@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.ksp)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.baselineprofile)
 }
 
 android {
@@ -26,6 +27,14 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // Release-speed build for measuring and generating the baseline profile. Own package id,
+        // so installing it never touches the debug app's data. Debug-signed: not for distribution.
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".bench"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
@@ -42,10 +51,30 @@ android {
         unitTests.isReturnDefaultValues = true
     }
 
+    // Exported Room schemas feed MigrationTestHelper.
+    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+baselineProfile {
+    mergeIntoMain = true
+}
+
+// The baseline profile plugin adds nonMinifiedRelease/benchmarkRelease variants copied from release.
+// Give them the ".bench" id and debug signing so generating a profile never replaces the installed app.
+androidComponents {
+    onVariants(selector().withBuildType("nonMinifiedRelease")) { v ->
+        v.applicationId.set("com.badhon495.hos.bench")
+        v.signingConfig.setConfig(android.signingConfigs.getByName("debug"))
+    }
+    onVariants(selector().withBuildType("benchmarkRelease")) { v ->
+        v.applicationId.set("com.badhon495.hos.bench")
+        v.signingConfig.setConfig(android.signingConfigs.getByName("debug"))
     }
 }
 
@@ -73,6 +102,9 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.profileinstaller)
+    baselineProfile(project(":baselineprofile"))
+    implementation(libs.glance.appwidget)
+    implementation(libs.biometric)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
@@ -83,4 +115,8 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.room.testing)
+    androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.ext.junit)
 }

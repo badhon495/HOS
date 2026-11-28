@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "HOS"
 include(":app")
+include(":baselineprofile")

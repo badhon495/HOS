@@ -1,0 +1,8 @@
+com.hos.baselineprofile-pngs-0 /home/badhon/Documents/HOS/baselineprofile/build/generated/res/pngs/nonMinifiedRelease
+com.hos.baselineprofile-updated_navigation_xml-1 /home/badhon/Documents/HOS/baselineprofile/build/generated/updated_navigation_xml/nonMinifiedRelease
+com.hos.baselineprofile-packageNonMinifiedReleaseResources-2 /home/badhon/Documents/HOS/baselineprofile/build/intermediates/incremental/nonMinifiedRelease/packageNonMinifiedReleaseResources/merged.dir
+com.hos.baselineprofile-packageNonMinifiedReleaseResources-3 /home/badhon/Documents/HOS/baselineprofile/build/intermediates/incremental/nonMinifiedRelease/packageNonMinifiedReleaseResources/stripped.dir
+com.hos.baselineprofile-nonMinifiedRelease-4 /home/badhon/Documents/HOS/baselineprofile/build/intermediates/merged_res/nonMinifiedRelease/mergeNonMinifiedReleaseResources
+com.hos.baselineprofile-main-5 /home/badhon/Documents/HOS/baselineprofile/src/main/res
+com.hos.baselineprofile-nonMinifiedRelease-6 /home/badhon/Documents/HOS/baselineprofile/src/nonMinifiedRelease/res
+gradleHome-0 /home/badhon/.gradle

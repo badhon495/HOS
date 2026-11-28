@@ -1,0 +1,35 @@
+package com.hos.baselineprofile
+
+import androidx.benchmark.macro.junit4.BaselineProfileRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Records the startup path and each tab. Run: ./gradlew :app:generateBenchmarkBaselineProfile
+ * (targets the ".bench" package, never the debug install).
+ */
+@RunWith(AndroidJUnit4::class)
+class BaselineProfileGenerator {
+    @get:Rule val rule = BaselineProfileRule()
+
+    @Test
+    fun startupAndTabs() = rule.collect(
+        packageName = InstrumentationRegistry.getArguments().getString("targetAppId") ?: "com.badhon495.hos.bench",
+        includeInStartupProfile = true,
+    ) {
+        pressHome()
+        startActivityAndWait()
+        // Fresh install shows onboarding first.
+        device.findObject(By.text("Skip"))?.click()
+        device.wait(Until.hasObject(By.text("Available balance")), 5_000)
+        for (tab in listOf("Budget", "Habits", "Tasks", "Settings", "Home")) {
+            device.findObject(By.desc(tab))?.click() ?: device.findObject(By.text(tab))?.click()
+            device.waitForIdle()
+        }
+    }
+}

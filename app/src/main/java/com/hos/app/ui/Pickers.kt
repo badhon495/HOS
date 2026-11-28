@@ -1,5 +1,7 @@
 package com.hos.app.ui
 
+import com.hos.app.core.i18n.tr
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,10 +33,10 @@ fun DayPickerDialog(initialDay: Long, onPick: (Long) -> Unit, onDismiss: () -> U
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(onClick = { state.selectedDateMillis?.let { onPick(Math.floorDiv(it, DAY_MS)) }; onDismiss() }) {
-                Text("OK", color = HosTheme.colors.sage)
+                Text(tr("OK"), color = HosTheme.colors.sage)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = HosTheme.colors.dim) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel"), color = HosTheme.colors.dim) } },
     ) { DatePicker(state = state) }
 }
 
@@ -47,9 +49,9 @@ fun MinutePickerDialog(initialMinute: Int, onPick: (Int) -> Unit, onDismiss: () 
         shape = DialogShape,
         containerColor = HosTheme.colors.card,
         confirmButton = {
-            TextButton(onClick = { onPick(state.hour * 60 + state.minute); onDismiss() }) { Text("OK", color = HosTheme.colors.sage) }
+            TextButton(onClick = { onPick(state.hour * 60 + state.minute); onDismiss() }) { Text(tr("OK"), color = HosTheme.colors.sage) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = HosTheme.colors.dim) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel"), color = HosTheme.colors.dim) } },
         text = { TimePicker(state = state) },
     )
 }
@@ -65,7 +67,7 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
         title = { Text(title, color = c.text) },
         text = { Text(text, color = c.dim) },
         confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(confirm, color = c.terra) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = c.dim) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel"), color = c.dim) } },
     )
 }
 
@@ -87,6 +89,6 @@ fun ChoiceDialog(title: String, options: List<String>, selected: Int, onPick: (I
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = c.dim) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Close"), color = c.dim) } },
     )
 }
