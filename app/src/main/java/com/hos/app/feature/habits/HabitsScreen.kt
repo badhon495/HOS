@@ -42,7 +42,7 @@ import com.hos.app.core.database.LifeGoal
 import com.hos.app.core.datastore.AppSettings
 import com.hos.app.core.habits.HabitMath
 import com.hos.app.core.habits.HabitStats
-import com.hos.app.core.habits.observeStats
+import com.hos.app.core.habits.sharedStats
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.ChoiceDialog
 import com.hos.app.ui.EmptyState
@@ -59,6 +59,7 @@ import com.hos.app.ui.theme.ListRowShape
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -83,7 +84,7 @@ class HabitsViewModel(private val app: HosApplication) : ViewModel() {
     private val filter = MutableStateFlow(HabitsFilter())
     private val dao = app.database.habitDao()
 
-    val state = combine(app.prefs.settings, dao.observeGoals(), dao.observeStats(today, includeArchived = true), filter) { s, goals, all, f ->
+    val state = combine(app.prefs.settings, dao.observeGoals(), dao.sharedStats(today, includeArchived = true), filter) { s, goals, all, f ->
         val list = all.filter { it.habit.isArchived == f.archived && (f.goal == null || it.habit.goalId == f.goal) }
         val sorted = when (f.sort) {
             HabitSort.PRIORITY -> list.sortedWith(compareBy({ it.habit.priority }, { it.habit.position }))
@@ -92,7 +93,7 @@ class HabitsViewModel(private val app: HosApplication) : ViewModel() {
             HabitSort.STATUS -> list.sortedWith(compareBy({ it.doneToday || !it.dueToday }, { it.habit.priority }))
         }
         HabitsUiState(true, s, goals.filter { !it.isArchived }, sorted, f.goal, f.sort, f.archived, all.any { it.habit.isArchived })
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HabitsUiState())
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HabitsUiState())
 
     fun setGoal(id: Long?) { filter.value = filter.value.copy(goal = id) }
     fun setSort(s: HabitSort) { filter.value = filter.value.copy(sort = s) }

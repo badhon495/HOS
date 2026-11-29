@@ -76,6 +76,7 @@ import com.hos.app.ui.theme.PillShape
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -159,7 +160,7 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
         val tags = open.flatMap { it.task.tags.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
         TasksUiState(true, f, sections, lists, tags, active.count { (it.task.dueEpochDay ?: Long.MAX_VALUE) <= today },
             active.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today }, project)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TasksUiState())
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TasksUiState())
 
     fun toggle(row: TaskRow, onUndo: (String, () -> Unit) -> Unit) = app.applicationScope.launch {
         if (row.task.completedAt != null) {
@@ -231,6 +232,8 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
     val c = HosTheme.colors
     val snackbar = LocalSnackbar.current
     var searching by remember { mutableStateOf(false) }
+    // Straight from the filter, not the computed state (built off the main thread), so typing never lags a frame behind.
+    val query = vm.filter.collectAsStateWithLifecycle().value.query
     var rescheduleFor by remember { mutableStateOf<Task?>(null) }
     var pickDateFor by remember { mutableStateOf<Task?>(null) }
     var reviewing by remember { mutableStateOf<List<Task>>(emptyList()) }
@@ -279,7 +282,7 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
         )
         if (searching) {
             OutlinedTextField(
-                value = s.filter.query, onValueChange = { vm.filter.value = vm.filter.value.copy(query = it) },
+                value = query, onValueChange = { vm.filter.value = vm.filter.value.copy(query = it) },
                 placeholder = { Text("Search tasks", color = c.faint) }, singleLine = true, shape = PillShape, colors = fieldColors,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
@@ -323,8 +326,8 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
                 }
             }
             s.sections.forEach { (title, rows) ->
-                if (title.isNotEmpty()) item(key = "h-$title") { SectionTitle(title) }
-                items(rows, key = { it.task.id }) { row ->
+                if (title.isNotEmpty()) item(key = "h-$title", contentType = "header") { SectionTitle(title) }
+                items(rows, key = { it.task.id }, contentType = { "task" }) { row ->
                     SwipeTaskRow(
                         row = row, today = vm.today,
                         onToggle = { vm.toggle(row) { msg, undo -> snackbar?.show(msg, "Undo", undo) } },

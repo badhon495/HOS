@@ -39,7 +39,7 @@ import com.hos.app.core.datastore.AppSettings
 import com.hos.app.feature.tasks.TaskRowContent
 import com.hos.app.ui.ProgressBar
 import com.hos.app.ui.money
-import com.hos.app.core.habits.observeStats
+import com.hos.app.core.habits.sharedStats
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.ColorPicker
 import com.hos.app.ui.ConfirmDialog
@@ -69,7 +69,7 @@ fun GoalsScreen(app: HosApplication, nav: NavController) {
     val dao = app.database.habitDao()
     val today = remember { Dates.today() }
     val goals by dao.observeGoals().collectAsStateWithLifecycle(emptyList())
-    val stats by remember { dao.observeStats(today) }.collectAsStateWithLifecycle(emptyList())
+    val stats by remember { dao.sharedStats(today) }.collectAsStateWithLifecycle(emptyList())
     val openTasks by app.database.taskDao().observeOpen().collectAsStateWithLifecycle(emptyList())
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -124,7 +124,7 @@ fun GoalDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     val dao = app.database.habitDao()
     val today = remember { Dates.today() }
     val goals by dao.observeGoals().collectAsStateWithLifecycle(null)
-    val stats by remember { dao.observeStats(today, includeArchived = true) }.collectAsStateWithLifecycle(emptyList())
+    val stats by remember { dao.sharedStats(today, includeArchived = true) }.collectAsStateWithLifecycle(emptyList())
     val tasks by remember(id) { app.database.taskDao().observeForGoal(id) }.collectAsStateWithLifecycle(emptyList())
     val wallets by app.database.moneyDao().observeWalletBalances().collectAsStateWithLifecycle(emptyList())
     val settings by app.prefs.settings.collectAsStateWithLifecycle(AppSettings())

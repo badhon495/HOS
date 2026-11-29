@@ -54,7 +54,7 @@ import com.hos.app.core.datastore.Keys
 import com.hos.app.core.money.Money
 import com.hos.app.ui.IconAction
 import com.hos.app.core.habits.HabitStats
-import com.hos.app.core.habits.observeStats
+import com.hos.app.core.habits.sharedStats
 import com.hos.app.core.time.Dates
 import com.hos.app.feature.habits.CheckCell
 import com.hos.app.feature.habits.EntryDialog
@@ -80,6 +80,7 @@ import java.time.format.TextStyle
 import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -132,7 +133,7 @@ class HomeViewModel(private val app: HosApplication) : ViewModel() {
         tasks.observeTopToday(today, 5),
     ) { done, left, top -> TaskPart(done, left, top) }
 
-    val state = combine(app.prefs.settings, moneyFlow, taskFlow, app.database.habitDao().observeStats(today)) { s, m, t, habits ->
+    val state = combine(app.prefs.settings, moneyFlow, taskFlow, app.database.habitDao().sharedStats(today)) { s, m, t, habits ->
         val due = habits.filter { it.dueToday }
         HomeUiState(
             isLoaded = true, settings = s,
@@ -144,7 +145,7 @@ class HomeViewModel(private val app: HosApplication) : ViewModel() {
             topHabits = due.sortedWith(compareBy({ it.doneToday }, { it.habit.priority }, { it.habit.position })).take(5),
             hasHabits = habits.isNotEmpty(),
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
 
     fun toggleHideBalance(hide: Boolean) = app.applicationScope.launch { app.prefs.set(Keys.hideBalance, hide) }
     fun toggleHabit(id: Long) = app.applicationScope.launch { app.habits.toggle(id, today) }

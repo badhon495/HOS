@@ -436,6 +436,8 @@ data class TxnRow(
     val toWalletName: String?,
 )
 
+data class WalletDelta(val walletId: Long, val delta: Long)
+
 @Immutable
 data class WalletBalance(
     @Embedded val wallet: Wallet,

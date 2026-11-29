@@ -40,7 +40,7 @@ import com.hos.app.core.database.Quit
 import com.hos.app.core.datastore.AppSettings
 import com.hos.app.core.habits.ChallengeMath
 import com.hos.app.core.habits.QuitMath
-import com.hos.app.core.habits.observeStats
+import com.hos.app.core.habits.sharedStats
 import com.hos.app.core.money.Money
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.ChoiceDialog
@@ -81,8 +81,11 @@ fun GrowthScreen(app: HosApplication, onBack: () -> Unit) {
     val quits by remember { dao.observeQuits() }.collectAsStateWithLifecycle(emptyList())
     val challenges by remember { dao.observeChallenges() }.collectAsStateWithLifecycle(emptyList())
     val today = remember { Dates.today() }
-    val stats by remember { dao.observeStats(today) }.collectAsStateWithLifecycle(emptyList())
-    val entries by remember { dao.observeEntries() }.collectAsStateWithLifecycle(emptyList())
+    val stats by remember { dao.sharedStats(today) }.collectAsStateWithLifecycle(emptyList())
+    val challengeHabits = challenges.map { it.habitId }.distinct()
+    // Only the entries challenges need, not the whole table.
+    val entries by remember(challengeHabits) { if (challengeHabits.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyList()) else dao.observeEntriesIn(challengeHabits) }
+        .collectAsStateWithLifecycle(emptyList())
     val now = rememberNow()
     var editQuit by remember { mutableStateOf<Quit?>(null) }
     var slip by remember { mutableStateOf<Quit?>(null) }

@@ -127,6 +127,19 @@ interface MoneyDao {
     @Query("SELECT COUNT(*) FROM wallet WHERE id = :id AND isArchived = 0") suspend fun activeWalletCount(id: Long): Int
 
     @Query("SELECT * FROM txn") suspend fun allTxns(): List<Txn>
+    /** Each wallet's change from records before [at], initial balance not included. Same sums as [observeWalletBalances]. */
+    @Query(
+        """
+        SELECT w.id AS walletId,
+          COALESCE((SELECT SUM(CASE WHEN t.type = 1 THEN t.amountMinor ELSE -t.amountMinor END)
+                    FROM txn t WHERE t.walletId = w.id AND t.epochMillis < :at), 0)
+          + COALESCE((SELECT SUM(COALESCE(t.toAmountMinor, t.amountMinor))
+                      FROM txn t WHERE t.type = 2 AND t.toWalletId = w.id AND t.epochMillis < :at), 0) AS delta
+        FROM wallet w
+        """
+    )
+    suspend fun walletDeltasBefore(at: Long): List<WalletDelta>
+    @Query("SELECT MIN(epochMillis) FROM txn") suspend fun firstTxnMillis(): Long?
     @Query("SELECT * FROM debt") suspend fun allDebts(): List<Debt>
     /** Latest generated amounts per recurring rule, newest first (to spot price changes). */
     @Query("SELECT amountMinor FROM txn WHERE recurringId = :id ORDER BY epochMillis DESC LIMIT 2")
@@ -156,6 +169,9 @@ interface HabitDao {
     @Query("UPDATE habit SET position = :position WHERE id = :id") suspend fun setPosition(id: Long, position: Int)
 
     @Query("SELECT * FROM habit_entry") fun observeEntries(): Flow<List<HabitEntry>>
+    @Query("SELECT * FROM habit_entry WHERE habitId = :habitId") fun observeEntriesOf(habitId: Long): Flow<List<HabitEntry>>
+    @Query("SELECT * FROM habit_entry WHERE habitId IN (:ids)") fun observeEntriesIn(ids: List<Long>): Flow<List<HabitEntry>>
+    @Query("SELECT * FROM habit WHERE id = :id") fun observeHabit(id: Long): Flow<Habit?>
     @Query("SELECT * FROM habit WHERE afterHabitId = :id AND isArchived = 0") suspend fun stackedAfter(id: Long): List<Habit>
     @Query("SELECT * FROM habit WHERE autoRule IS NOT NULL AND isArchived = 0") suspend fun autoHabits(): List<Habit>
 

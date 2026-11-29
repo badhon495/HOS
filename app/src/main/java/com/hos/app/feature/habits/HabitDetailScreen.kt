@@ -47,7 +47,7 @@ import com.hos.app.Routes
 import com.hos.app.core.database.EntryValue
 import com.hos.app.core.habits.HabitMath
 import com.hos.app.core.habits.HabitStats
-import com.hos.app.core.habits.observeStats
+import kotlinx.coroutines.flow.flowOn
 import com.hos.app.core.time.Dates
 import com.hos.app.feature.tasks.TaskRowContent
 import com.hos.app.ui.HosCard
@@ -68,7 +68,11 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     val c = HosTheme.colors
     val today = remember { Dates.today() }
     val dao = app.database.habitDao()
-    val all by remember { dao.observeStats(today, includeArchived = true) }.collectAsStateWithLifecycle(null)
+    // Only this habit's entries; empty list = habit deleted.
+    val all by remember(id) {
+        kotlinx.coroutines.flow.combine(dao.observeHabit(id), dao.observeEntriesOf(id)) { h, e -> listOfNotNull(h?.let { HabitMath.compute(it, e, today) }) }
+            .flowOn(kotlinx.coroutines.Dispatchers.Default)
+    }.collectAsStateWithLifecycle(null)
     val goals by dao.observeGoals().collectAsStateWithLifecycle(emptyList())
     val tasks by remember(id) { app.database.taskDao().observeForHabit(id) }.collectAsStateWithLifecycle(emptyList())
     val notes by remember(id) { dao.observeNotes(id) }.collectAsStateWithLifecycle(emptyList())

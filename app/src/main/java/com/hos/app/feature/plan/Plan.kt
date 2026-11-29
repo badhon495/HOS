@@ -36,6 +36,7 @@ import com.hos.app.HosApplication
 import com.hos.app.core.database.HabitKind
 import com.hos.app.core.datastore.AppSettings
 import com.hos.app.core.habits.observeStats
+import com.hos.app.core.habits.sharedStats
 import com.hos.app.core.money.BudgetMath
 import com.hos.app.core.time.Dates
 import com.hos.app.feature.tasks.TaskCheckbox
@@ -156,7 +157,7 @@ fun TodayPlanCard(app: HosApplication, settings: AppSettings, today: Long, onEdi
     if (taskIds.isEmpty() && habitIds.isEmpty()) return
     val tasks by remember { app.database.taskDao().observeOpen() }.collectAsStateWithLifecycle(emptyList())
     val done by remember { app.database.taskDao().observeCompleted() }.collectAsStateWithLifecycle(emptyList())
-    val habits by remember(today) { app.database.habitDao().observeStats(today) }.collectAsStateWithLifecycle(emptyList())
+    val habits by remember(today) { app.database.habitDao().sharedStats(today) }.collectAsStateWithLifecycle(emptyList())
     val planned = (tasks + done).filter { it.task.id in taskIds }.distinctBy { it.task.id }
     val plannedHabits = habits.filter { it.habit.id in habitIds }
     val total = planned.size + plannedHabits.size

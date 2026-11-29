@@ -31,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 
 // 2: wallet kind/savings goal, debts, task focus minutes. 3: favourites, splits, habit rewards, rollover.
 // 4: daily check-ins, habit stacking. 5: routines, partial debt repayments. 6: quit trackers, challenges, task/habit extras.
@@ -92,19 +94,26 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
     fun encode(b: BackupFile): String = json.encodeToString(BackupFile.serializer(), b)
 
     /** Throws IllegalArgumentException with a readable message when the file isn't a HOS backup. */
-    fun decode(text: String): BackupFile {
-        val b = runCatching { json.decodeFromString(BackupFile.serializer(), text) }
-            .getOrElse { throw IllegalArgumentException("Not a HOS backup file") }
+    fun decode(text: String): BackupFile =
+        checked(runCatching { json.decodeFromString(BackupFile.serializer(), text) }.getOrElse { throw IllegalArgumentException("Not a HOS backup file") })
+
+    private fun checked(b: BackupFile): BackupFile {
         require(b.app == "HOS") { "Not a HOS backup file" }
         require(b.version <= BACKUP_VERSION) { "Backup is from a newer app version" }
         return b
     }
 
+    /** Streams JSON straight to [out]: no whole-backup String in memory (large histories on small phones). */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    private fun encodeTo(b: BackupFile, out: OutputStream) = json.encodeToStream(BackupFile.serializer(), b, out)
+
     /** With a [password], the file is encrypted (see [BackupCrypto]). */
     suspend fun exportTo(uri: Uri, password: CharArray? = null) {
-        val bytes = encode(snapshot()).toByteArray().let { if (password == null) it else BackupCrypto.encrypt(it, password) }
-        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-            ?: error("Could not open file")
+        val b = snapshot()
+        val bytes = if (password == null) null else BackupCrypto.encrypt(encode(b).toByteArray(), password)
+        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+            if (bytes != null) out.write(bytes) else out.buffered().let { encodeTo(b, it); it.flush() }
+        } ?: error("Could not open file")
     }
 
     /** The current data as a backup file's bytes (encrypted with [password] if given), or null when there is nothing to keep. */
@@ -230,8 +239,12 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
     private fun writeVerified(target: File, b: BackupFile) {
         val tmp = File(target.path + ".tmp")
         try {
-            tmp.outputStream().use { it.write(encode(b).toByteArray()); it.fd.sync() }
-            decode(tmp.readText())
+            java.io.FileOutputStream(tmp).use { fos ->
+                fos.buffered().let { encodeTo(b, it); it.flush() }
+                fos.fd.sync()
+            }
+            @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+            tmp.inputStream().buffered().use { checked(json.decodeFromStream(BackupFile.serializer(), it)) }
             check(tmp.renameTo(target)) { "Could not save backup" }
         } finally {
             tmp.delete()

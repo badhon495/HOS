@@ -17,25 +17,28 @@ object NetWorth {
      * Balances as they stood just before each instant in [moments].
      * Uses the same wallets as the Home total (not hidden, not archived) and today's exchange rates.
      */
-    fun history(wallets: List<Wallet>, txns: List<Txn>, debts: List<Debt>, moments: List<Long>): List<NetWorthPoint> {
-        val counted = wallets.filter { !it.isHidden && !it.isArchived }.associateBy { it.id }
-        return moments.map { at ->
-            val bal = HashMap<Long, Long>()
-            counted.values.forEach { bal[it.id] = it.initialMinor }
+    fun history(wallets: List<Wallet>, txns: List<Txn>, debts: List<Debt>, moments: List<Long>): List<NetWorthPoint> =
+        moments.map { at ->
+            val delta = HashMap<Long, Long>()
             txns.forEach { t ->
                 if (t.epochMillis >= at) return@forEach
                 when (t.type) {
-                    TxnType.INCOME -> bal.computeIfPresent(t.walletId) { _, v -> v + t.amountMinor }
-                    TxnType.EXPENSE -> bal.computeIfPresent(t.walletId) { _, v -> v - t.amountMinor }
+                    TxnType.INCOME -> delta.merge(t.walletId, t.amountMinor, Long::plus)
+                    TxnType.EXPENSE -> delta.merge(t.walletId, -t.amountMinor, Long::plus)
                     else -> {
-                        bal.computeIfPresent(t.walletId) { _, v -> v - t.amountMinor }
-                        t.toWalletId?.let { to -> bal.computeIfPresent(to) { _, v -> v + (t.toAmountMinor ?: t.amountMinor) } }
+                        delta.merge(t.walletId, -t.amountMinor, Long::plus)
+                        t.toWalletId?.let { to -> delta.merge(to, t.toAmountMinor ?: t.amountMinor, Long::plus) }
                     }
                 }
             }
-            fun sum(kind: Int) = bal.entries.sumOf { (id, v) -> counted[id]!!.let { w -> if (w.kind == kind) (v * w.rateToMain).roundToLong() else 0L } }
-            val open = debts.filter { it.createdAt < at && (it.settledAt == null || it.settledAt >= at) }
-            NetWorthPoint(at, sum(WalletKind.LIQUID), sum(WalletKind.SAVINGS), open.sumOf { if (it.iOwe) -it.remainingMinor else it.remainingMinor })
+            point(wallets, delta, debts, at)
         }
+
+    /** Net worth just before [at], given each wallet's change from records before then ([MoneyDao.walletDeltasBefore]). */
+    fun point(wallets: List<Wallet>, deltas: Map<Long, Long>, debts: List<Debt>, at: Long): NetWorthPoint {
+        val counted = wallets.filter { !it.isHidden && !it.isArchived }
+        fun sum(kind: Int) = counted.sumOf { w -> if (w.kind == kind) ((w.initialMinor + (deltas[w.id] ?: 0)) * w.rateToMain).roundToLong() else 0L }
+        val open = debts.filter { it.createdAt < at && (it.settledAt == null || it.settledAt >= at) }
+        return NetWorthPoint(at, sum(WalletKind.LIQUID), sum(WalletKind.SAVINGS), open.sumOf { if (it.iOwe) -it.remainingMinor else it.remainingMinor })
     }
 }

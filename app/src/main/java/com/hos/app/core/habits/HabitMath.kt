@@ -7,10 +7,17 @@ import com.hos.app.core.database.HabitEntry
 import com.hos.app.core.database.HabitKind
 import com.hos.app.core.database.TargetType
 import com.hos.app.core.database.HabitDao
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -260,7 +267,32 @@ object HabitMath {
 /** All non-archived habits with computed stats, recomputed off the main thread on any habit/entry change. */
 fun HabitDao.observeStats(today: Long, includeArchived: Boolean = false): Flow<List<HabitStats>> =
     combine(observeHabits(), observeEntries()) { habits, entries ->
-        // shortcut: recomputes every habit on any entry change; per-habit caching if habit counts grow past ~100.
         val byHabit = entries.groupBy { it.habitId }
-        habits.filter { includeArchived || !it.isArchived }.map { HabitMath.compute(it, byHabit[it.id].orEmpty(), today) }
+        habits.filter { includeArchived || !it.isArchived }.map { cachedCompute(it, byHabit[it.id].orEmpty(), today) }
     }.flowOn(Dispatchers.Default)
+
+/** Last result per habit: a tick on one habit recomputes only that habit; the rest compare equal and are reused. */
+private class CachedStats(val entries: List<HabitEntry>, val stats: HabitStats)
+private val statsCache = ConcurrentHashMap<Long, CachedStats>()
+
+private fun cachedCompute(habit: Habit, entries: List<HabitEntry>, today: Long): HabitStats {
+    statsCache[habit.id]?.let { c -> if (c.stats.today == today && c.stats.habit == habit && c.entries == entries) return c.stats }
+    return HabitMath.compute(habit, entries, today).also { statsCache[habit.id] = CachedStats(entries, it) }
+}
+
+private val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+private val shared = ConcurrentHashMap<Pair<HabitDao, Long>, SharedFlow<List<HabitStats>>>()
+
+/**
+ * [observeStats] for screens: every screen open on the same day shares one live query and computation
+ * instead of each reading the whole entry table. One-shot reads (`first()` after a write) use [observeStats],
+ * which always queries fresh.
+ */
+fun HabitDao.sharedStats(today: Long, includeArchived: Boolean = false): Flow<List<HabitStats>> {
+    if (shared.size > 8) shared.clear() // old days; flows already collected keep working
+    val all = shared.getOrPut(this to today) {
+        // replayExpiration 0: once nobody watches, drop the cached list so a later subscriber never sees stale data.
+        observeStats(today, includeArchived = true).shareIn(sharedScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
+    }
+    return if (includeArchived) all else all.map { list -> list.filter { !it.habit.isArchived } }
+}

@@ -104,6 +104,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -124,7 +125,7 @@ data class BudgetUiState(
     val wallets: List<WalletBalance> = emptyList(),
     val records: List<TxnRow> = emptyList(),
     val budgets: List<BudgetProgress> = emptyList(),
-    val sixMonths: List<TxnRow> = emptyList(),
+    val stats: BudgetStats = BudgetStats(),
 ) {
     val startDay: Int get() = settings.monthStartDay
     val periodStart: Long get() = MoneyPeriod.start(month, startDay)
@@ -147,22 +148,76 @@ fun observeBudgetProgress(app: HosApplication, today: Long): Flow<List<BudgetPro
     val dao = app.database.moneyDao()
     return dao.observeBudgets().flatMapLatest { budgets ->
         if (budgets.isEmpty()) return@flatMapLatest flowOf(emptyList())
-        combine(budgets.map { b ->
+        class Item(val b: Budget, val cycle: Cycle?, val from: Long, val to: Long)
+        val items = budgets.map { b ->
             val cycle = BudgetMath.cycle(b, today) ?: BudgetMath.cycle(b, b.startEpochDay)
-            if (cycle == null) flowOf(BudgetProgress(b, null, 0, 0))
-            else {
-                val from = Dates.startOfDay(BudgetMath.loadFrom(b, cycle))
-                val to = Dates.startOfDay(cycle.endDayExclusive)
-                kotlinx.coroutines.flow.flow {
-                    dao.observeBetween(from, to).collect { rows ->
-                        val total = BudgetMath.cycleTotal(b, cycle, rows)
-                        val limit = BudgetMath.limit(b, cycle, rows)
-                        emit(BudgetProgress(b, cycle, total, BudgetMath.safePerDay(limit, total, cycle, today), limit))
-                    }
+            if (cycle == null) Item(b, null, 0, 0) else Item(b, cycle, Dates.startOfDay(BudgetMath.loadFrom(b, cycle)), Dates.startOfDay(cycle.endDayExclusive))
+        }
+        // Budgets whose ranges overlap share one query, so a save re-runs one query, not one per budget.
+        val clusters = ArrayList<MutableList<Item>>()
+        items.filter { it.cycle != null }.sortedBy { it.from }.forEach { i ->
+            val last = clusters.lastOrNull()
+            if (last != null && i.from <= last.maxOf { it.to }) last += i else clusters += mutableListOf(i)
+        }
+        val progress: List<Flow<List<BudgetProgress>>> = clusters.map { group ->
+            dao.observeBetween(group.minOf { it.from }, group.maxOf { it.to }).map { all ->
+                group.map { i ->
+                    val cycle = i.cycle!!
+                    val rows = all.filter { it.txn.epochMillis >= i.from && it.txn.epochMillis < i.to }
+                    val total = BudgetMath.cycleTotal(i.b, cycle, rows)
+                    val limit = BudgetMath.limit(i.b, cycle, rows)
+                    BudgetProgress(i.b, cycle, total, BudgetMath.safePerDay(limit, total, cycle, today), limit)
                 }
             }
-        }) { it.toList() }
+        }
+        val none = items.filter { it.cycle == null }.map { BudgetProgress(it.b, null, 0, 0) }
+        val merged = if (progress.isEmpty()) flowOf(none) else combine(progress) { parts -> none + parts.flatMap { it } }
+        // Same order as observeBudgets.
+        merged.map { list -> val byId = list.associateBy { it.budget.id }; budgets.mapNotNull { byId[it.id] } }
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+}
+
+/** Stats-tab numbers, computed off the main thread whenever the month or its records change. */
+@Immutable
+data class BudgetStats(
+    val insights: List<com.hos.app.core.money.Insight> = emptyList(),
+    /** (name, icon, colour) to amount, largest first. */
+    val byCategory: List<Pair<Triple<String, String, Int>, Long>> = emptyList(),
+    val perDay: List<Long> = emptyList(),
+    /** (income, expense) per month, oldest of six first. */
+    val sixMonths: List<Pair<Long, Long>> = emptyList(),
+)
+
+private fun budgetStats(month: LocalDate, startDay: Int, today: Long, records: List<TxnRow>, six: List<TxnRow>): BudgetStats {
+    fun amount(r: TxnRow) = (r.txn.amountMinor * r.walletRate).roundToLong()
+    val periodStart = MoneyPeriod.start(month, startDay)
+    val periodEnd = MoneyPeriod.end(month, startDay)
+    // Day of each row once, not once per filter.
+    val sixDays = six.map { it to Dates.dayOf(it.txn.epochMillis) }
+    val curEnd = minOf(periodEnd, today + 1)
+    val prevStart = MoneyPeriod.start(month.minusMonths(1), startDay)
+    val prevEnd = minOf(prevStart + (curEnd - periodStart), periodStart)
+    fun inDays(from: Long, to: Long) = sixDays.filter { it.second in from until to }.map { it.first }
+    val isCurrent = today in periodStart until periodEnd
+    val spentOn = { rows: List<TxnRow> -> rows.filter { it.txn.type == TxnType.EXPENSE }.sumOf(::amount) }
+    val insights = com.hos.app.core.money.Insights.compute(
+        inDays(periodStart, curEnd), inDays(prevStart, prevEnd),
+        todaySpent = if (isCurrent) spentOn(inDays(today, today + 1)) else null,
+        usualDaily = if (isCurrent) spentOn(inDays(today - 30, today)) / 30 else null,
+    )
+    val expenses = records.filter { it.txn.type == TxnType.EXPENSE }
+    val byCat = expenses.groupBy { it.txn.categoryId }.map { (_, rows) ->
+        Triple(rows.first().catName ?: "Uncategorised", rows.first().catEmoji ?: "other", rows.first().catColor ?: 10) to rows.sumOf(::amount)
+    }.sortedByDescending { it.second }
+    val days = (periodEnd - periodStart).toInt()
+    val perDay = LongArray(days)
+    expenses.forEach { val d = (Dates.dayOf(it.txn.epochMillis) - periodStart).toInt(); if (d in 0 until days) perDay[d] += amount(it) }
+    val sixTotals = (5 downTo 0).map { month.minusMonths(it.toLong()) }.map { m ->
+        val from = Dates.startOfDay(MoneyPeriod.start(m, startDay)); val to = Dates.startOfDay(MoneyPeriod.end(m, startDay))
+        val rows = six.filter { it.txn.epochMillis in from until to }
+        rows.filter { it.txn.type == TxnType.INCOME }.sumOf(::amount) to rows.filter { it.txn.type == TxnType.EXPENSE }.sumOf(::amount)
     }
+    return BudgetStats(insights, byCat, perDay.toList(), sixTotals)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -181,19 +236,21 @@ class BudgetViewModel(val app: HosApplication) : ViewModel() {
         }
     }
 
-    private val records = combine(month, startDay, ::Pair).flatMapLatest { (m, sd) ->
-        dao.observeBetween(Dates.startOfDay(MoneyPeriod.start(m, sd)), Dates.startOfDay(MoneyPeriod.end(m, sd)))
-    }
-    private val six = combine(month, startDay, ::Pair).flatMapLatest { (m, sd) ->
-        dao.observeBetween(Dates.startOfDay(MoneyPeriod.start(m.minusMonths(5), sd)), Dates.startOfDay(MoneyPeriod.end(m, sd)))
+    /** Six months ending with the shown one: one query feeds Records (its last month) and Stats. */
+    private val periodData = combine(month, startDay, ::Pair).flatMapLatest { (m, sd) ->
+        val from = Dates.startOfDay(MoneyPeriod.start(m, sd)); val to = Dates.startOfDay(MoneyPeriod.end(m, sd))
+        dao.observeBetween(Dates.startOfDay(MoneyPeriod.start(m.minusMonths(5), sd)), to).map { six ->
+            val recs = six.filter { it.txn.epochMillis in from until to }
+            recs to budgetStats(m, sd, today, recs, six)
+        }
     }
 
     val state = combine(
         combine(app.prefs.settings, month, day, ::Triple),
-        dao.observeWalletBalances(), records, observeBudgetProgress(app, today), six,
-    ) { (s, m, d), wallets, recs, budgets, sixRows ->
-        BudgetUiState(true, s, m, d, wallets.filter { !it.wallet.isArchived }, recs, budgets, sixRows)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BudgetUiState())
+        dao.observeWalletBalances(), periodData, observeBudgetProgress(app, today),
+    ) { (s, m, d), wallets, (recs, stats), budgets ->
+        BudgetUiState(true, s, m, d, wallets.filter { !it.wallet.isArchived }, recs, budgets, stats)
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BudgetUiState())
 
     fun shiftMonth(by: Long) {
         val m = month.value.plusMonths(by)
@@ -623,19 +680,7 @@ private fun ShareReportAction(s: BudgetUiState, vm: BudgetViewModel) {
 
 private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
     item(key = "month") { MonthSwitcher(s.month, s.startDay, vm::shiftMonth) }
-    val insights = run {
-        val curEnd = minOf(s.periodEnd, vm.today + 1)
-        val prevStart = MoneyPeriod.start(s.month.minusMonths(1), s.startDay)
-        val prevEnd = minOf(prevStart + (curEnd - s.periodStart), s.periodStart)
-        fun inDays(from: Long, to: Long) = s.sixMonths.filter { Dates.dayOf(it.txn.epochMillis) in from until to }
-        val isCurrent = vm.today in s.periodStart until s.periodEnd
-        val spentOn = { rows: List<TxnRow> -> rows.filter { it.txn.type == TxnType.EXPENSE }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() } }
-        Insights.compute(
-            inDays(s.periodStart, curEnd), inDays(prevStart, prevEnd),
-            todaySpent = if (isCurrent) spentOn(inDays(vm.today, vm.today + 1)) else null,
-            usualDaily = if (isCurrent) spentOn(inDays(vm.today - 30, vm.today)) / 30 else null,
-        )
-    }
+    val insights = s.stats.insights
     if (insights.isNotEmpty()) item(key = "insights") {
         val c = HosTheme.colors
         HosCard(Modifier.padding(bottom = 12.dp)) {
@@ -690,11 +735,7 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
             Text("Links in your own data, not proof of cause.", fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(top = 8.dp))
         }
     }
-    val expenses = s.records.filter { it.txn.type == TxnType.EXPENSE }
-    val byCat = expenses.groupBy { it.txn.categoryId }.map { (_, rows) ->
-        Triple(rows.first().catName ?: "Uncategorised", rows.first().catEmoji ?: "other", rows.first().catColor ?: 10) to
-            rows.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
-    }.sortedByDescending { it.second }
+    val byCat = s.stats.byCategory
     val total = byCat.sumOf { it.second }
     item(key = "donut") {
         HosCard {
@@ -713,10 +754,7 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
         }
     }
     item(key = "daily") {
-        val days = (s.periodEnd - s.periodStart).toInt()
-        val start = s.periodStart
-        val perDay = LongArray(days)
-        expenses.forEach { val d = (Dates.dayOf(it.txn.epochMillis) - start).toInt(); if (d in 0 until days) perDay[d] += (it.txn.amountMinor * it.walletRate).roundToLong() }
+        val perDay = s.stats.perDay
         HosCard(Modifier.padding(top = 12.dp)) {
             Text("Daily spending", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HosTheme.colors.text)
             Spacer(Modifier.height(12.dp))
@@ -729,15 +767,17 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
         // Last 12 period ends, the final point being "now" for the current period.
         val history by androidx.compose.runtime.produceState(emptyList<Pair<LocalDate, com.hos.app.core.money.NetWorthPoint>>(), s.month, s.startDay, s.records, s.wallets) {
             val now = System.currentTimeMillis()
-            val txns = dao.allTxns()
-            val first = txns.minOfOrNull { it.epochMillis } ?: now
+            val first = dao.firstTxnMillis() ?: now
             // Start at the first record (at least two points for a line): earlier months would just repeat today's balance.
             val all = (11 downTo 0).map { s.month.minusMonths(it.toLong()) }
             val months = all.filterIndexed { i, m -> i >= all.size - 2 || Dates.startOfDay(MoneyPeriod.end(m, s.startDay)) > first }
             val moments = months.map { minOf(Dates.startOfDay(MoneyPeriod.end(it, s.startDay)), now) }
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                months.zip(com.hos.app.core.money.NetWorth.history(dao.wallets(), txns, dao.allDebts(), moments))
-            }
+            val wallets = dao.wallets()
+            val debts = dao.allDebts()
+            // One SQL sum per point instead of loading every record.
+            value = months.zip(moments.map { at ->
+                com.hos.app.core.money.NetWorth.point(wallets, dao.walletDeltasBefore(at).associate { it.walletId to it.delta }, debts, at)
+            })
         }
         val months = history.map { it.first }
         val points = history.map { it.second }
@@ -763,13 +803,7 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
     }
     item(key = "six") {
         val months = (5 downTo 0).map { s.month.minusMonths(it.toLong()) }
-        val data = months.map { m ->
-            val from = Dates.startOfDay(MoneyPeriod.start(m, s.startDay)); val to = Dates.startOfDay(MoneyPeriod.end(m, s.startDay))
-            val rows = s.sixMonths.filter { it.txn.epochMillis in from until to }
-            val inc = rows.filter { it.txn.type == TxnType.INCOME }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
-            val exp = rows.filter { it.txn.type == TxnType.EXPENSE }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
-            listOf(HosTheme.colors.sage to inc, HosTheme.colors.terra to exp)
-        }
+        val data = s.stats.sixMonths.map { (inc, exp) -> listOf(HosTheme.colors.sage to inc, HosTheme.colors.terra to exp) }
         HosCard(Modifier.padding(top = 12.dp)) {
             Text("Income vs expense · 6 months", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HosTheme.colors.text)
             Spacer(Modifier.height(12.dp))
