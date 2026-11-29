@@ -56,6 +56,8 @@ android {
             applicationIdSuffix = ".bench"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
+            // Lets simpleperf/Perfetto attach to this release-speed build; the real release stays non-profileable.
+            isProfileable = true
         }
     }
 

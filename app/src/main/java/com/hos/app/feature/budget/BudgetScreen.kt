@@ -104,6 +104,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
@@ -126,6 +127,8 @@ data class BudgetUiState(
     val records: List<TxnRow> = emptyList(),
     val budgets: List<BudgetProgress> = emptyList(),
     val stats: BudgetStats = BudgetStats(),
+    /** [records] grouped by epoch day, newest day first; built off the main thread. */
+    val recordsByDay: Map<Long, List<TxnRow>> = emptyMap(),
 ) {
     val startDay: Int get() = settings.monthStartDay
     val periodStart: Long get() = MoneyPeriod.start(month, startDay)
@@ -241,16 +244,35 @@ class BudgetViewModel(val app: HosApplication) : ViewModel() {
         val from = Dates.startOfDay(MoneyPeriod.start(m, sd)); val to = Dates.startOfDay(MoneyPeriod.end(m, sd))
         dao.observeBetween(Dates.startOfDay(MoneyPeriod.start(m.minusMonths(5), sd)), to).map { six ->
             val recs = six.filter { it.txn.epochMillis in from until to }
-            recs to budgetStats(m, sd, today, recs, six)
+            Triple(recs, recs.groupBy { Dates.dayOf(it.txn.epochMillis) }, budgetStats(m, sd, today, recs, six))
         }
     }
 
     val state = combine(
         combine(app.prefs.settings, month, day, ::Triple),
         dao.observeWalletBalances(), periodData, observeBudgetProgress(app, today),
-    ) { (s, m, d), wallets, (recs, stats), budgets ->
-        BudgetUiState(true, s, m, d, wallets.filter { !it.wallet.isArchived }, recs, budgets, stats)
+    ) { (s, m, d), wallets, (recs, byDay, stats), budgets ->
+        BudgetUiState(true, s, m, d, wallets.filter { !it.wallet.isArchived }, recs, budgets, stats, byDay)
     }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BudgetUiState())
+
+    /** Last-90-day patterns: independent of the shown month, so re-run only when the data behind them changes. */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    val patterns = app.database.invalidationTracker.createFlow("txn", "habit", "habit_entry", "day_note", "task")
+        .debounce(500)
+        .map {
+            val days = ((today - 90) until today).toList() // finished days only
+            val spend = dao.between(Dates.startOfDay(days.first()), Dates.startOfDay(today))
+                .filter { it.txn.type == TxnType.EXPENSE }
+                .groupBy { Dates.dayOf(it.txn.epochMillis) }
+                .mapValues { (_, r) -> r.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() } }
+            val habits = app.database.habitDao().observeStats(today).first().filter { !it.habit.isArchived }
+                .map { st -> st.habit.name to { d: Long -> st.completedAt(d) } }
+            val moods = app.database.habitDao().dayNotesBetween(days.first(), today).filter { it.mood > 0 }.associate { it.epochDay to it.mood }
+            val tasks = app.database.taskDao().completedTimes(Dates.startOfDay(days.first()), Dates.startOfDay(today)).groupingBy { Dates.dayOf(it) }.eachCount()
+            com.hos.app.core.insights.Patterns.find(days, spend, habits, moods, tasksDone = tasks)
+        }
+        .flowOn(kotlinx.coroutines.Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun shiftMonth(by: Long) {
         val m = month.value.plusMonths(by)
@@ -478,7 +500,7 @@ private fun LazyListScope.recordsTab(
     item(key = "summary") {
         val c = HosTheme.colors
         fun List<TxnRow>.sumOf(type: Int) = filter { it.txn.type == type }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
-        val scope = if (s.day == null) s.records else s.records.filter { Dates.dayOf(it.txn.epochMillis) == s.day }
+        val scope = if (s.day == null) s.records else s.recordsByDay[s.day].orEmpty()
         val inc = scope.sumOf(TxnType.INCOME)
         val exp = scope.sumOf(TxnType.EXPENSE)
         HosCard(Modifier.padding(top = 12.dp), padding = 0.dp) {
@@ -487,7 +509,7 @@ private fun LazyListScope.recordsTab(
                 Text(periodLabel(s.month, s.startDay), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 IconAction(HosIcons.ChevronRight, "Next month", { vm.shiftMonth(1) })
             }
-            DayStrip(s.periodStart, s.periodEnd, s.day, vm.today, s.records.mapTo(HashSet()) { Dates.dayOf(it.txn.epochMillis) }, vm::selectDay)
+            DayStrip(s.periodStart, s.periodEnd, s.day, vm.today, s.recordsByDay.keys, vm::selectDay)
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)) {
                 // The totals follow the selected day, so say which scope they cover.
                 Text(s.day?.let { Dates.relativeDay(it) } ?: "All of ${periodLabel(s.month, s.startDay)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.dim, modifier = Modifier.padding(bottom = 6.dp))
@@ -538,12 +560,14 @@ private fun LazyListScope.recordsTab(
             accents = HosTheme.colors.let { listOf(it.sage, it.terra, it.sage, it.text) })
     }
     val q = query.trim().lowercase()
-    val rows = s.records.filter { r ->
-        (s.day == null || q.isNotEmpty() || Dates.dayOf(r.txn.epochMillis) == s.day) &&
+    val groups = s.recordsByDay.mapNotNull { (day, dayRows) ->
+        if (s.day != null && q.isEmpty() && day != s.day) return@mapNotNull null
+        dayRows.filter { r ->
             (typeFilter == null || r.txn.type == typeFilter) &&
-            (q.isEmpty() || listOf(r.txn.title, r.txn.note, r.catName ?: "", r.txn.tags, r.walletName).any { it.lowercase().contains(q.removePrefix("#")) })
+                (q.isEmpty() || listOf(r.txn.title, r.txn.note, r.catName ?: "", r.txn.tags, r.walletName).any { it.lowercase().contains(q.removePrefix("#")) })
+        }.takeIf { it.isNotEmpty() }?.let { day to it }
     }
-    if (rows.isEmpty()) {
+    if (groups.isEmpty()) {
         item(key = "empty") {
             if (s.day != null && q.isEmpty()) EmptyState("receipt", "Nothing recorded", "${Dates.relativeDay(s.day)} has no records. Tap + to add one, or pick another day.")
             else EmptyState("receipt", "No records", "Tap + to add income, an expense or a transfer.")
@@ -552,7 +576,7 @@ private fun LazyListScope.recordsTab(
     val open = { r: TxnRow -> if (selected.isNotEmpty()) onSelect(r.txn.id) else nav.navigate(Routes.txn(id = r.txn.id)) }
     // One day selected: the summary card already names the day, so the list needs no day headers.
     val showHeaders = s.day == null || q.isNotEmpty()
-    rows.groupBy { Dates.dayOf(it.txn.epochMillis) }.forEach { (day, dayRows) ->
+    groups.forEach { (day, dayRows) ->
         if (showHeaders) item(key = "d$day") {
             val c = HosTheme.colors
             val net = dayRows.sumOf { r -> when (r.txn.type) { TxnType.INCOME -> r.txn.amountMinor; TxnType.EXPENSE -> -r.txn.amountMinor; else -> 0L } }
@@ -697,21 +721,7 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
     }
     item(key = "patterns") {
         val c = HosTheme.colors
-        val patterns by androidx.compose.runtime.produceState(emptyList<com.hos.app.core.insights.Pattern>(), s.records) {
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val app = vm.app
-                val days = ((vm.today - 90) until vm.today).toList() // finished days only
-                val spend = app.database.moneyDao().between(Dates.startOfDay(days.first()), Dates.startOfDay(vm.today))
-                    .filter { it.txn.type == TxnType.EXPENSE }
-                    .groupBy { Dates.dayOf(it.txn.epochMillis) }
-                    .mapValues { (_, r) -> r.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() } }
-                val habits = app.database.habitDao().observeStats(vm.today).first().filter { !it.habit.isArchived }
-                    .map { st -> st.habit.name to { d: Long -> st.completedAt(d) } }
-                val moods = app.database.habitDao().dayNotesBetween(days.first(), vm.today).filter { it.mood > 0 }.associate { it.epochDay to it.mood }
-                val tasks = app.database.taskDao().completedTimes(Dates.startOfDay(days.first()), Dates.startOfDay(vm.today)).groupingBy { Dates.dayOf(it) }.eachCount()
-                com.hos.app.core.insights.Patterns.find(days, spend, habits, moods, tasksDone = tasks)
-            }
-        }
+        val patterns by vm.patterns.collectAsStateWithLifecycle()
         if (patterns.isNotEmpty()) HosCard(Modifier.padding(bottom = 12.dp)) {
             Text("Patterns · last 90 days", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             patterns.forEach { p ->

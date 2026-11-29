@@ -177,12 +177,11 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
             val grouped = !nowOnly && s.habits.any { it.habit.timeOfDay != com.hos.app.core.database.TimeOfDay.ANY }
             val groups = if (grouped) listOf(1, 2, 3, 4, 0).map { part -> part to shown.filter { it.habit.timeOfDay == part } }.filter { it.second.isNotEmpty() } else listOf(-1 to shown)
             groups.forEach { (part, list) ->
-            if (part >= 0) item(key = "part$part") {
+            if (part >= 0) item(key = "part$part", contentType = "header") {
                 Text(if (part == 0) "Any time" else timeOfDayNames[part], fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.dim,
                     modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
             }
-            items(list, key = { it.habit.id }) { st ->
-                val goal = s.goals.firstOrNull { it.id == st.habit.goalId }
+            items(list, key = { it.habit.id }, contentType = { "habit" }) { st ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(ListRowShape).background(c.card)

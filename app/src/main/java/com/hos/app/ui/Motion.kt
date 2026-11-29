@@ -8,6 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,15 +48,15 @@ fun <T> motionSpec(
  * eases to any later change. Returns [target] untouched when reduce-motion is on.
  */
 @Composable
-fun animatedFill(target: Float, durationMs: Int = 700): Float {
+fun animatedFill(target: Float, durationMs: Int = 700): State<Float> {
+    // A State, read by callers inside draw: the sweep then redraws only, without recomposing each frame (matters in long lists).
     val reduced = LocalReducedMotion.current
-    if (reduced) return target
+    if (reduced) return rememberUpdatedState(target)
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { started = true }
-    val value by animateFloatAsState(
+    return animateFloatAsState(
         targetValue = if (started) target else 0f,
         animationSpec = motionSpec(false, durationMs),
         label = "fill",
     )
-    return value
 }

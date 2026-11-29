@@ -2,6 +2,7 @@ package com.hos.app.feature.habits
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +44,6 @@ import com.hos.app.ui.HosChip
 import com.hos.app.ui.HosIcons
 import com.hos.app.ui.HosTextField
 import com.hos.app.ui.paletteColor
-import com.hos.app.ui.tapAndHold
 import com.hos.app.ui.theme.DialogShape
 import com.hos.app.ui.theme.HosTheme
 
@@ -62,18 +63,12 @@ fun CheckCell(
     val raw = if (day == stats.today) stats.todayRaw?.value else null
     val numerical = stats.habit.kind == HabitKind.NUMERICAL
     val done = stats.completedAt(day)
-    val label = "${stats.habit.name}, ${Dates.relativeDay(day)}: " + when {
-        numerical -> if (value >= 0) "${value / 1000.0}" else "no entry"
-        value == EntryValue.YES_MANUAL -> "done"
-        value == EntryValue.YES_AUTO -> "covered by frequency"
-        value == EntryValue.SKIP -> "skipped"
-        else -> "not done"
-    }
+    // Cheap per cell (lists show ~5 per row): shaped background instead of a clip layer, a round unbounded ripple
+    // in its place, and the spoken label built only when accessibility asks for it.
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(size)
-            .clip(CircleShape)
             .background(
                 when {
                     numerical && done -> color
@@ -81,16 +76,27 @@ fun CheckCell(
                     value == EntryValue.YES_AUTO -> color.copy(alpha = 0.25f)
                     else -> c.track
                 },
+                CircleShape,
             )
             .let { if (value == EntryValue.SKIP) it.border(1.5.dp, color, CircleShape) else it }
-            .tapAndHold(
+            .combinedClickable(
+                interactionSource = null,
+                indication = ripple(bounded = false, radius = size / 2),
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     if (numerical && (done || !HabitMath.isCounter(stats.habit))) onOpenEntry() else onToggle()
                 },
                 onLongClick = onOpenEntry,
             )
-            .semantics { contentDescription = label },
+            .semantics {
+                contentDescription = "${stats.habit.name}, ${Dates.relativeDay(day)}: " + when {
+                    numerical -> if (value >= 0) "${value / 1000.0}" else "no entry"
+                    value == EntryValue.YES_MANUAL -> "done"
+                    value == EntryValue.YES_AUTO -> "covered by frequency"
+                    value == EntryValue.SKIP -> "skipped"
+                    else -> "not done"
+                }
+            },
     ) {
         when {
             numerical && value >= 0 -> Text(
@@ -99,7 +105,7 @@ fun CheckCell(
             )
             value == EntryValue.YES_MANUAL -> Icon(HosIcons.Check, null, tint = c.onSage, modifier = Modifier.size(size * 0.5f))
             value == EntryValue.SKIP -> Text("–", color = color, fontSize = 14.sp)
-            raw == null && day == stats.today -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.faint))
+            raw == null && day == stats.today -> Box(Modifier.size(6.dp).background(c.faint, CircleShape))
         }
     }
 }

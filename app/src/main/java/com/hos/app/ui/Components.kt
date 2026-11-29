@@ -249,7 +249,7 @@ fun ProgressRing(
             val arc = Size(this.size.width - s, this.size.height - s)
             val tl = Offset(s / 2, s / 2)
             drawArc(track, 0f, 360f, false, tl, arc, style = Stroke(s))
-            drawArc(color, -90f, 360f * fill, false, tl, arc, style = Stroke(s, cap = StrokeCap.Round))
+            drawArc(color, -90f, 360f * fill.value, false, tl, arc, style = Stroke(s, cap = StrokeCap.Round))
         }
         content()
     }
@@ -262,7 +262,7 @@ fun ProgressBar(progress: Float, modifier: Modifier = Modifier, color: Color = H
     Canvas(modifier.fillMaxWidth().height(height)) {
         val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = r)
-        if (fill > 0f) drawRoundRect(color, size = Size(size.width * fill, size.height), cornerRadius = r)
+        if (fill.value > 0f) drawRoundRect(color, size = Size(size.width * fill.value, size.height), cornerRadius = r)
     }
 }
 
