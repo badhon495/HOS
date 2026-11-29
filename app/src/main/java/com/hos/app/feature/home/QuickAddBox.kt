@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
@@ -28,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
-import com.hos.app.ui.minTapTarget
 import com.hos.app.HosApplication
 import com.hos.app.Routes
 import com.hos.app.core.database.Debt
@@ -194,19 +197,29 @@ fun QuickAddBox(app: HosApplication, nav: NavController, modifier: Modifier = Mo
     }
 
     Column(modifier.fillMaxWidth()) {
+        // The home screen's primary input: taller than other fields, sage-edged, with a "+" badge so it reads as the place to start.
         OutlinedTextField(
             value = text, onValueChange = { text = it }, singleLine = true, shape = PillShape,
-            placeholder = { Text("Add anything — money, task, habit, mood…", color = c.faint, fontSize = 13.sp) },
+            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 17.sp),
+            placeholder = { Text("Add money, a task, habit or mood…", color = c.dim, fontSize = 16.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { add() }),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.sage, unfocusedBorderColor = c.line, focusedTextColor = c.text,
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.sage, unfocusedBorderColor = c.sage.copy(alpha = 0.45f), focusedTextColor = c.text,
                 unfocusedTextColor = c.text, focusedContainerColor = c.card, unfocusedContainerColor = c.card, cursorColor = c.sage),
+            leadingIcon = {
+                androidx.compose.foundation.layout.Box(
+                    Modifier.padding(start = 10.dp).size(40.dp).clip(androidx.compose.foundation.shape.CircleShape).background(c.sageSoft),
+                    contentAlignment = Alignment.Center,
+                ) { androidx.compose.material3.Icon(com.hos.app.ui.HosIcons.Plus, null, tint = c.sage, modifier = Modifier.size(22.dp)) }
+            },
             trailingIcon = if (canSpeak) { {
-                com.hos.app.ui.IconAction(com.hos.app.ui.HosIcons.Mic, "Speak instead of typing", {
-                    runCatching { listen.launch(speechIntent) }.onFailure { snackbar?.show("Voice input isn't available on this phone") }
-                }, tint = c.sage)
+                androidx.compose.foundation.layout.Box(Modifier.padding(end = 6.dp)) {
+                    com.hos.app.ui.IconAction(com.hos.app.ui.HosIcons.Mic, "Speak instead of typing", {
+                        runCatching { listen.launch(speechIntent) }.onFailure { snackbar?.show("Voice input isn't available on this phone") }
+                    }, tint = c.sage)
+                }
             } } else null,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
         )
         if (geminiReady && (text.isNotBlank() || original != null)) Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +230,7 @@ fun QuickAddBox(app: HosApplication, nav: NavController, modifier: Modifier = Mo
         }
         if (entry == null) {
             Text(if (showExamples) "Hide examples" else "Examples", fontSize = 12.sp, color = c.sage,
-                modifier = Modifier.padding(start = 14.dp, top = 4.dp).minTapTarget().clickable { showExamples = !showExamples }.padding(vertical = 4.dp))
+                modifier = Modifier.padding(start = 20.dp, top = 4.dp).clickable { showExamples = !showExamples }.padding(vertical = 4.dp)) // Compose still extends the touch area to 48dp
             if (showExamples) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                 EXAMPLES.forEach { ex -> HosChip(ex, false, { text = ex }) }
             }

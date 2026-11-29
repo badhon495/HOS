@@ -177,7 +177,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
         if (s.settings.focusTaskId != 0L) item(key = "focus") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 12.dp).fillMaxWidth().clip(ListRowShape).background(c.sageSoft)
+                modifier = Modifier.padding(top = 16.dp).fillMaxWidth().clip(ListRowShape).background(c.sageSoft)
                     .clickable(onClickLabel = "Open focus timer") { nav.navigate(Routes.focus(s.settings.focusTaskId)) }.padding(14.dp),
             ) {
                 Text("Focus timer running", fontSize = 14.sp, color = c.text, modifier = Modifier.weight(1f))
@@ -188,7 +188,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
             when (card) {
                 HomeCard.SHORTCUTS -> {
                     item(key = "quick") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 14.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 16.dp)) {
                             // Evenings plan tomorrow; until 3 pm, plan the day itself.
                             val evening = java.time.LocalTime.now().hour >= 15
                             if (s.settings.on(Feature.PLAN)) item { HosChip(if (evening) "Plan tomorrow" else "Plan today", false, { nav.navigate(Routes.plan(if (evening) vm.today + 1 else vm.today)) }, icon = "list") }
@@ -198,10 +198,10 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                         }
                 }
                 }
-                HomeCard.QUICK_ADD -> item(key = "quickadd") { QuickAddBox(app, nav, Modifier.padding(top = 12.dp)) }
+                HomeCard.QUICK_ADD -> item(key = "quickadd") { QuickAddBox(app, nav, Modifier.padding(top = 16.dp)) }
                 HomeCard.PLAN -> {
                     item(key = "plan") {
-                        com.hos.app.feature.plan.TodayPlanCard(app, s.settings, vm.today, { nav.navigate(Routes.plan(vm.today)) }, Modifier.padding(top = 12.dp))
+                        com.hos.app.feature.plan.TodayPlanCard(app, s.settings, vm.today, { nav.navigate(Routes.plan(vm.today)) }, Modifier.padding(top = 16.dp))
                 }
                 }
                 HomeCard.BALANCE -> {
@@ -210,7 +210,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                         val month = if (sd > 1) "since " + Dates.shortDate(com.hos.app.core.money.MoneyPeriod.start(com.hos.app.core.money.MoneyPeriod.monthOf(vm.today, sd), sd))
                             else LocalDate.ofEpochDay(vm.today).month.getDisplayName(TextStyle.FULL, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
                         // One framed block: balance on top, the two action tiles nested inside with a smaller radius.
-                        Column(Modifier.padding(top = 24.dp).fillMaxWidth().clip(CardShape).background(c.card).padding(8.dp)) {
+                        Column(Modifier.padding(top = 16.dp).fillMaxWidth().clip(CardShape).background(c.card).padding(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 10.dp, bottom = 14.dp)) {
                                 Box(Modifier.size(44.dp).clip(CircleShape).background(c.sageSoft), contentAlignment = Alignment.Center) {
                                     Icon(HosIcons.Wallet, null, tint = c.sage, modifier = Modifier.size(22.dp))
@@ -246,15 +246,15 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                 }
                 }
                 HomeCard.FORECAST -> {
-                    item(key = "forecast") { ForecastCard(app, s.settings, s.totalMinor, vm.today, Modifier.padding(top = 12.dp)) }
+                    item(key = "forecast") { ForecastCard(app, s.settings, s.totalMinor, vm.today, Modifier.padding(top = 16.dp)) }
                 }
                 HomeCard.FAVORITES -> {
-                    item(key = "favorites") { com.hos.app.feature.budget.FavoritesRow(app, s.settings, Modifier.padding(top = 12.dp)) }
+                    item(key = "favorites") { com.hos.app.feature.budget.FavoritesRow(app, s.settings, Modifier.padding(top = 16.dp)) }
                 }
                 HomeCard.RECENT -> {
                     if (s.recent.isNotEmpty()) {
                         item(key = "recentTitle") {
-                            SectionTitle("Recent transactions", Modifier.padding(top = 10.dp), action = "See all", onAction = { nav.navigate(Routes.BUDGET) { launchSingleTop = true } })
+                            SectionTitle("Recent transactions", Modifier.padding(top = 6.dp), action = "See all", onAction = { nav.navigate(Routes.BUDGET) { launchSingleTop = true } })
                         }
                         item(key = "recent") {
                             Group {
@@ -268,10 +268,10 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                 HomeCard.CHECKIN -> {
                     item(key = "checkin") { com.hos.app.feature.checkin.DailyCheckIn(app, vm.today, Modifier.padding(top = 16.dp), onHistory = { nav.navigate(Routes.MOODS) }) }
                 }
-                HomeCard.OVERDUE -> item(key = "overdue") { OverdueCard(app, vm.today, Modifier.padding(top = 12.dp)) { nav.navigate(Routes.TASKS) { launchSingleTop = true } } }
+                HomeCard.OVERDUE -> item(key = "overdue") { OverdueCard(app, vm.today, Modifier.padding(top = 16.dp)) { nav.navigate(Routes.TASKS) { launchSingleTop = true } } }
                 HomeCard.TASKS -> {
                     item(key = "taskTitle") {
-                        SectionTitle("Tasks", Modifier.padding(top = 10.dp), action = "New task", onAction = { nav.navigate(Routes.taskEdit()) })
+                        SectionTitle("Tasks", Modifier.padding(top = 6.dp), action = "New task", onAction = { nav.navigate(Routes.taskEdit()) })
                 }
                 item(key = "tasks") {
                     Group {
@@ -293,7 +293,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                 }
                 HomeCard.HABITS -> {
                     item(key = "habitTitle") {
-                        SectionTitle("Habits", Modifier.padding(top = 10.dp), action = "All habits", onAction = { nav.navigate(Routes.HABITS) { launchSingleTop = true } })
+                        SectionTitle("Habits", Modifier.padding(top = 6.dp), action = "All habits", onAction = { nav.navigate(Routes.HABITS) { launchSingleTop = true } })
                 }
                 if (!s.hasHabits) {
                     item(key = "habitEmpty") {
