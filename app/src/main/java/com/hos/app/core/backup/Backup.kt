@@ -9,6 +9,7 @@ import com.hos.app.core.database.Category
 import com.hos.app.core.database.Debt
 import com.hos.app.core.database.EntryValue
 import com.hos.app.core.database.Favorite
+import com.hos.app.core.database.DayNote
 import com.hos.app.core.database.Habit
 import com.hos.app.core.database.HabitEntry
 import com.hos.app.core.database.LifeGoal
@@ -27,8 +28,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 // 2: wallet kind/savings goal, debts, task focus minutes. 3: favourites, splits, habit rewards, rollover.
-// Older files decode with defaults.
-const val BACKUP_VERSION = 3
+// 4: daily check-ins, habit stacking. Older files decode with defaults.
+const val BACKUP_VERSION = 4
 
 @Serializable
 data class BackupFile(
@@ -47,6 +48,7 @@ data class BackupFile(
     val tasks: List<Task>,
     val debts: List<Debt> = emptyList(),
     val favorites: List<Favorite> = emptyList(),
+    val dayNotes: List<DayNote> = emptyList(),
 )
 
 class BackupRepository(private val context: Context, private val db: AppDatabase) {
@@ -59,7 +61,7 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
             wallets = dao.wallets(), categories = dao.categories(), txns = dao.txns(),
             recurring = dao.recurring(), budgets = dao.budgets(), goals = dao.goals(),
             habits = dao.habits(), entries = dao.entries(), lists = dao.lists(), tasks = dao.tasks(), debts = dao.debts(),
-            favorites = dao.favorites(),
+            favorites = dao.favorites(), dayNotes = dao.dayNotes(),
         )
     }
 
@@ -98,12 +100,13 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         // Parents before subtasks (snapshot orders them so).
         dao.insertTasks(b.tasks.sortedBy { it.parentId != null })
         dao.insertFavorites(b.favorites)
+        dao.insertDayNotes(b.dayNotes)
     }
 
     suspend fun wipe() = db.withTransaction { clearAll() }
 
     private suspend fun clearAll() {
-        dao.clearFavorites(); dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
+        dao.clearFavorites(); dao.clearDayNotes(); dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
         dao.clearBudgets(); dao.clearRecurring(); dao.clearTxns(); dao.clearCategories(); dao.clearWallets(); dao.clearDebts()
     }
 

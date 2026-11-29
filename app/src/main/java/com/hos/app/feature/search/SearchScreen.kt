@@ -1,5 +1,6 @@
 package com.hos.app.feature.search
 
+import com.hos.app.ui.money
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -61,15 +62,28 @@ fun SearchScreen(app: HosApplication, nav: NavController) {
     var results by remember { mutableStateOf<Results?>(null) }
     val focus = remember { FocusRequester() }
     val today = remember { Dates.today() }
+    // Date range for records: 0 any time, 1 this month, 2 last 3 months, 3 this year, 4 custom [from, to] (inclusive days).
+    var range by rememberSaveable { mutableStateOf(0) }
+    var from by rememberSaveable { mutableStateOf(today - 30) }
+    var to by rememberSaveable { mutableStateOf(today) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    val span: Pair<Long, Long>? = when (range) {
+        1 -> java.time.LocalDate.ofEpochDay(today).withDayOfMonth(1).toEpochDay() to today
+        2 -> java.time.LocalDate.ofEpochDay(today).minusMonths(3).toEpochDay() to today
+        3 -> java.time.LocalDate.ofEpochDay(today).withDayOfYear(1).toEpochDay() to today
+        4 -> minOf(from, to) to maxOf(from, to)
+        else -> null
+    }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, span) {
         val q = query.trim().removePrefix("#")
-        if (q.length < 2) { results = null; return@LaunchedEffect }
+        // With a date range, an empty box lists every record in it.
+        if (q.length < 2 && !(span != null && q.isEmpty())) { results = null; return@LaunchedEffect }
         delay(250) // typing debounce; a new key cancels this effect
-        results = Results(
-            app.database.moneyDao().searchTxns(q), app.database.taskDao().search(q),
-            app.database.habitDao().searchHabits(q), app.database.habitDao().searchGoals(q),
-        )
+        val txns = if (span != null) app.database.moneyDao().searchTxnsBetween(q, Dates.startOfDay(span.first), Dates.startOfDay(span.second + 1))
+            else app.database.moneyDao().searchTxns(q)
+        results = if (q.isEmpty()) Results(txns, emptyList(), emptyList(), emptyList())
+        else Results(txns, app.database.taskDao().search(q), app.database.habitDao().searchHabits(q), app.database.habitDao().searchGoals(q))
     }
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
@@ -81,6 +95,17 @@ fun SearchScreen(app: HosApplication, nav: NavController) {
                 unfocusedTextColor = c.text, focusedContainerColor = c.card, unfocusedContainerColor = c.card, cursorColor = c.sage),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
         )
+        androidx.compose.foundation.lazy.LazyRow(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        ) {
+            val labels = listOf("Any time", "This month", "Last 3 months", "This year",
+                if (range == 4) "${Dates.shortDate(minOf(from, to))} – ${Dates.shortDate(maxOf(from, to))}" else "Pick dates…")
+            items(labels.size) { i ->
+                com.hos.app.ui.HosChip(labels[i], range == i, { if (i == 4) picking = "from" else range = i }, icon = if (i == 4) "list" else null)
+            }
+        }
+        if (span != null) Text("Dates apply to records", fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(horizontal = 20.dp))
         val r = results
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             if (r == null) return@LazyColumn
@@ -104,7 +129,11 @@ fun SearchScreen(app: HosApplication, nav: NavController) {
                 }
             }
             if (r.txns.isNotEmpty()) {
-                item { SectionTitle("Records") }
+                item {
+                    val spent = r.txns.filter { it.txn.type == com.hos.app.core.database.TxnType.EXPENSE }.sumOf { (it.txn.amountMinor * it.walletRate).toLong() }
+                    val earned = r.txns.filter { it.txn.type == com.hos.app.core.database.TxnType.INCOME }.sumOf { (it.txn.amountMinor * it.walletRate).toLong() }
+                    SectionTitle("Records (${r.txns.size}) · spent ${settings.money(spent)}" + if (earned > 0) " · earned ${settings.money(earned)}" else "")
+                }
                 items(r.txns, key = { "x${it.txn.id}" }) { row ->
                     Box(Modifier.padding(vertical = 2.dp).clip(ListRowShape).background(c.card).padding(horizontal = 10.dp)) {
                         TxnLine(row, settings) { nav.navigate(Routes.txn(id = row.txn.id)) }
@@ -112,6 +141,10 @@ fun SearchScreen(app: HosApplication, nav: NavController) {
                 }
             }
         }
+    }
+    when (picking) {
+        "from" -> com.hos.app.ui.DayPickerDialog(from, { from = it; picking = "to" }, { if (picking == "from") picking = null })
+        "to" -> com.hos.app.ui.DayPickerDialog(maxOf(to, from), { to = it; range = 4 }, { picking = null })
     }
 }
 

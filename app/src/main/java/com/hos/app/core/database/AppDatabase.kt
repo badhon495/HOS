@@ -12,12 +12,13 @@ import androidx.room.RoomDatabase
 @Database(
     entities = [
         Wallet::class, Category::class, Txn::class, RecurringTxn::class, Budget::class,
-        LifeGoal::class, Habit::class, HabitEntry::class, TaskList::class, Task::class, Debt::class, Favorite::class,
+        LifeGoal::class, Habit::class, HabitEntry::class, TaskList::class, Task::class, Debt::class, Favorite::class, DayNote::class,
     ],
-    version = 3,
+    version = 4,
     // Added columns (with defaults) and the debt table: Room generates these.
     // 3: favourites table; split, habit-reward and rollover columns.
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    // 4: day_note table (daily check-in); habit.afterHabitId (stacking).
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3), AutoMigration(from = 3, to = 4)],
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {

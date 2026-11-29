@@ -306,4 +306,42 @@ class CoreLogicTest {
         assertTrue(HabitMath.isDoneValue(read, 10_000))
         assertFalse(HabitMath.isDoneValue(read, 9_000))
     }
+
+    // ---- Subscriptions ----
+    @Test fun monthlyEquivalents() {
+        assertEquals(1200L, BudgetMath.monthlyEquivalent(1200, PeriodUnit.MONTH, 1))
+        assertEquals(100L, BudgetMath.monthlyEquivalent(1200, PeriodUnit.YEAR, 1))
+        assertEquals(435L, BudgetMath.monthlyEquivalent(100, PeriodUnit.WEEK, 1))
+        assertEquals(600L, BudgetMath.monthlyEquivalent(1200, PeriodUnit.MONTH, 2))
+    }
+
+    // ---- Net worth ----
+    @Test fun netWorthHistory() {
+        val cash = com.hos.app.core.database.Wallet(id = 1, name = "Cash", initialMinor = 1000)
+        val save = com.hos.app.core.database.Wallet(id = 2, name = "Save", kind = com.hos.app.core.database.WalletKind.SAVINGS)
+        val hidden = com.hos.app.core.database.Wallet(id = 3, name = "Old", initialMinor = 9999, isHidden = true)
+        val txns = listOf(
+            Txn(type = TxnType.EXPENSE, amountMinor = 200, walletId = 1, epochMillis = 10),
+            Txn(type = TxnType.TRANSFER, amountMinor = 300, walletId = 1, toWalletId = 2, epochMillis = 20),
+            Txn(type = TxnType.INCOME, amountMinor = 50, walletId = 3, epochMillis = 5),
+        )
+        val debts = listOf(com.hos.app.core.database.Debt(person = "R", amountMinor = 100, iOwe = false, createdAt = 15, settledAt = 25))
+        val pts = com.hos.app.core.money.NetWorth.history(listOf(cash, save, hidden), txns, debts, listOf(0, 16, 21, 30))
+        assertEquals(listOf(1000L, 800L, 500L, 500L), pts.map { it.available })
+        assertEquals(listOf(0L, 0L, 300L, 300L), pts.map { it.savings })
+        assertEquals(listOf(0L, 100L, 100L, 0L), pts.map { it.debts })
+        assertEquals(900L, pts[1].total)
+    }
+
+    // ---- Check-in mood pattern ----
+    @Test fun moodPatternNeedsEnoughDays() {
+        val h = Habit(id = 1, goalId = 1, name = "walk")
+        val stats = HabitMath.compute(h, yes(0, 1, 2), today)
+        fun n(daysAgo: Int, mood: Int) = com.hos.app.core.database.DayNote(today - daysAgo, mood)
+        val notes = listOf(n(0, 5), n(1, 4), n(2, 4), n(3, 2), n(4, 3), n(5, 2))
+        val (on, off) = com.hos.app.feature.checkin.moodPattern(stats, notes)!!
+        assertEquals(13.0 / 3, on, 1e-9)
+        assertEquals(7.0 / 3, off, 1e-9)
+        assertNull(com.hos.app.feature.checkin.moodPattern(stats, notes.take(4)))
+    }
 }

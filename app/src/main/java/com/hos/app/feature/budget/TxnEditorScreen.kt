@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hos.app.HosApplication
 import com.hos.app.core.database.Category
+import com.hos.app.core.database.Debt
 import com.hos.app.core.database.Favorite
 import com.hos.app.core.database.RecurringTxn
 import com.hos.app.core.database.Txn
@@ -122,8 +123,8 @@ fun TxnEditorScreen(
     var millis by remember { mutableStateOf(System.currentTimeMillis()) }
     var repeat by remember { mutableStateOf(0) }
     var favorite by remember { mutableStateOf(false) }
-    // Split: extra (category, amount) parts; the main category keeps the rest of the total.
-    var parts by remember { mutableStateOf(listOf<Pair<Long?, String>>()) }
+    // Split: extra parts (a category, or a friend's share); the main category keeps the rest of the total.
+    var parts by remember { mutableStateOf(listOf<SplitPart>()) }
     var partPicker by remember { mutableStateOf<Int?>(null) }
     var existing by remember { mutableStateOf<Txn?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
@@ -157,9 +158,9 @@ fun TxnEditorScreen(
     val toWallet = activeWallets.firstOrNull { it.wallet.id == toWalletId }?.wallet
     val crossCurrency = type == TxnType.TRANSFER && fromWallet != null && toWallet != null && fromWallet.currency != toWallet.currency
     val splitting = parts.isNotEmpty() && type != TxnType.TRANSFER && existing == null
-    val partMinors = parts.map { (_, e) -> Expression.evaluate(e)?.let { Money.toMinor(it) } ?: 0L }
+    val partMinors = parts.map { p -> Expression.evaluate(p.amount)?.let { Money.toMinor(it) } ?: 0L }
     val mainMinor = if (splitting) amountMinor - partMinors.sum() else amountMinor
-    val splitOk = !splitting || (mainMinor > 0 && partMinors.all { it > 0 })
+    val splitOk = !splitting || (mainMinor > 0 && partMinors.all { it > 0 } && parts.all { it.person == null || it.person.isNotBlank() })
     val valid = amountMinor > 0 && walletId != 0L && splitOk && (type != TxnType.TRANSFER || (toWalletId != null && toWalletId != walletId))
 
     fun save() {
@@ -176,8 +177,13 @@ fun TxnEditorScreen(
         )
         app.applicationScope.launch {
             app.money.saveTxn(t)
-            if (splitting) parts.forEachIndexed { i, (cat, _) ->
-                app.money.saveTxn(t.copy(id = 0, amountMinor = partMinors[i], categoryId = cat, photoPath = null))
+            if (splitting) parts.forEachIndexed { i, p ->
+                if (p.person != null) {
+                    // A friend's share: money still left this wallet, as a loan they owe back.
+                    app.money.addDebt(Debt(person = p.person.trim(), amountMinor = partMinors[i], iOwe = false, note = t.title), t.walletId, t.epochMillis)
+                } else {
+                    app.money.saveTxn(t.copy(id = 0, amountMinor = partMinors[i], categoryId = p.categoryId, photoPath = null))
+                }
             }
             if (favorite) dao.upsertFavorite(
                 Favorite(type = t.type, amountMinor = t.amountMinor, walletId = t.walletId, toWalletId = t.toWalletId, categoryId = t.categoryId,
@@ -254,8 +260,11 @@ fun TxnEditorScreen(
                 CategoryGrid(cats, categoryId) { categoryId = if (categoryId == it) null else it }
                 if (existing == null) SplitSection(
                     parts, cats, mainMinor, cats.firstOrNull { it.id == categoryId }?.name ?: "Uncategorised", settings,
-                    onAdd = { parts = parts + (null to "") },
-                    onAmount = { i, v -> parts = parts.toMutableList().also { it[i] = it[i].first to v.filter { ch -> ch.isDigit() || ch in ".+-*/" } } },
+                    canShare = type == TxnType.EXPENSE,
+                    onAdd = { parts = parts + SplitPart() },
+                    onAddFriend = { parts = parts + SplitPart(person = "") },
+                    onAmount = { i, v -> parts = parts.toMutableList().also { it[i] = it[i].copy(amount = v.filter { ch -> ch.isDigit() || ch in ".+-*/" }) } },
+                    onPerson = { i, v -> parts = parts.toMutableList().also { it[i] = it[i].copy(person = v) } },
                     onPick = { partPicker = it },
                     onRemove = { i -> parts = parts.toMutableList().also { it.removeAt(i) } },
                 )
@@ -293,8 +302,8 @@ fun TxnEditorScreen(
         "time" -> MinutePickerDialog(Dates.minuteOfDay(millis), { m -> millis = Dates.millis(Dates.dayOf(millis), m) }, { dialog = null })
         "repeat" -> ChoiceDialog("Repeat", repeatLabels, repeat, { repeat = it }, { dialog = null })
         null -> partPicker?.let { i ->
-            ChoiceDialog("Category", cats.map { it.name }, cats.indexOfFirst { it.id == parts[i].first },
-                { k -> parts = parts.toMutableList().also { it[i] = cats[k].id to it[i].second } }, { partPicker = null })
+            ChoiceDialog("Category", cats.map { it.name }, cats.indexOfFirst { it.id == parts[i].categoryId },
+                { k -> parts = parts.toMutableList().also { it[i] = it[i].copy(categoryId = cats[k].id) } }, { partPicker = null })
         }
         "delete" -> ConfirmDialog("Delete record?", "The wallet balance will update.", "Delete", {
             existing?.let { t -> app.applicationScope.launch { app.money.deleteTxns(listOf(t.id)) } }
@@ -303,30 +312,40 @@ fun TxnEditorScreen(
     }
 }
 
+/** One extra part of a split: a category, or (when [person] is set) a friend's share recorded as money they owe. */
+private data class SplitPart(val categoryId: Long? = null, val amount: String = "", val person: String? = null)
+
 @Composable
 private fun SplitSection(
-    parts: List<Pair<Long?, String>>, cats: List<Category>, mainMinor: Long, mainName: String, settings: AppSettings,
-    onAdd: () -> Unit, onAmount: (Int, String) -> Unit, onPick: (Int) -> Unit, onRemove: (Int) -> Unit,
+    parts: List<SplitPart>, cats: List<Category>, mainMinor: Long, mainName: String, settings: AppSettings, canShare: Boolean,
+    onAdd: () -> Unit, onAddFriend: () -> Unit, onAmount: (Int, String) -> Unit, onPerson: (Int, String) -> Unit,
+    onPick: (Int) -> Unit, onRemove: (Int) -> Unit,
 ) {
     val c = HosTheme.colors
     if (parts.isEmpty()) {
-        HosChip("Split across categories", false, onAdd, Modifier.padding(top = 8.dp), icon = "transfer")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+            HosChip("Split across categories", false, onAdd, icon = "transfer")
+            if (canShare) HosChip("Split with a friend", false, onAddFriend, icon = "family")
+        }
         return
     }
     Text("Split", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-    parts.forEachIndexed { i, (cat, expr) ->
+    parts.forEachIndexed { i, p ->
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HosChip(cats.firstOrNull { it.id == cat }?.name ?: "Choose…", cat != null, { onPick(i) }, icon = cats.firstOrNull { it.id == cat }?.emoji)
-            HosTextField(expr, { onAmount(i, it) }, "Amount", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
+            if (p.person != null) HosTextField(p.person, { onPerson(i, it) }, "Friend's name", Modifier.weight(1f))
+            else HosChip(cats.firstOrNull { it.id == p.categoryId }?.name ?: "Choose…", p.categoryId != null, { onPick(i) }, icon = cats.firstOrNull { it.id == p.categoryId }?.emoji)
+            HosTextField(p.amount, { onAmount(i, it) }, if (p.person != null) "Their share" else "Amount", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
             IconAction(HosIcons.Close, "Remove part", { onRemove(i) }, tint = c.dim)
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-        Text(
-            if (mainMinor > 0) "$mainName keeps ${settings.money(mainMinor)}" else "Parts add up to more than the total",
-            fontSize = 13.sp, color = if (mainMinor > 0) c.dim else c.terra, modifier = Modifier.weight(1f),
-        )
-        HosChip("Add part", false, onAdd, icon = "transfer")
+    Text(
+        if (mainMinor > 0) "$mainName keeps ${settings.money(mainMinor)}" else "Parts add up to more than the total",
+        fontSize = 13.sp, color = if (mainMinor > 0) c.dim else c.terra, modifier = Modifier.padding(top = 4.dp),
+    )
+    if (parts.any { it.person != null }) Text("Friends' shares go to Debts as money they owe you.", fontSize = 12.sp, color = c.faint)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+        HosChip("Add category", false, onAdd, icon = "transfer")
+        if (canShare) HosChip("Add friend", false, onAddFriend, icon = "family")
     }
 }
 

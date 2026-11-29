@@ -227,6 +227,17 @@ data class Habit(
     val rewardMinor: Long? = null,
     val rewardFromWalletId: Long? = null,
     val rewardToWalletId: Long? = null,
+    /** Habit stacking: when that habit is done, this one is suggested next. */
+    val afterHabitId: Long? = null,
+)
+
+/** Daily check-in: mood 1 (bad) .. 5 (great), 0 = not set, plus an optional note. */
+@Immutable @Serializable
+@Entity(tableName = "day_note")
+data class DayNote(
+    @PrimaryKey val epochDay: Long,
+    val mood: Int = 0,
+    val note: String = "",
 )
 
 object EntryValue {

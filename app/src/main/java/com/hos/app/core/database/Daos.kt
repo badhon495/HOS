@@ -119,6 +119,15 @@ interface MoneyDao {
     suspend fun rewardTxns(habitId: Long, from: Long, to: Long): List<Long>
     @Query("SELECT COUNT(*) FROM wallet WHERE id = :id AND isArchived = 0") suspend fun activeWalletCount(id: Long): Int
 
+    @Query("SELECT * FROM txn") suspend fun allTxns(): List<Txn>
+    @Query("SELECT * FROM debt") suspend fun allDebts(): List<Debt>
+    /** Latest generated amounts per recurring rule, newest first (to spot price changes). */
+    @Query("SELECT amountMinor FROM txn WHERE recurringId = :id ORDER BY epochMillis DESC LIMIT 2")
+    suspend fun lastRecurringAmounts(id: Long): List<Long>
+
+    @Query("$TXN_ROW_SELECT WHERE t.epochMillis >= :from AND t.epochMillis < :to AND (:q = '' OR t.title LIKE '%' || :q || '%' OR t.note LIKE '%' || :q || '%' OR t.tags LIKE '%' || :q || '%' OR c.name LIKE '%' || :q || '%') ORDER BY t.epochMillis DESC LIMIT 300")
+    suspend fun searchTxnsBetween(q: String, from: Long, to: Long): List<TxnRow>
+
     // Search
     @Query("$TXN_ROW_SELECT WHERE t.title LIKE '%' || :q || '%' OR t.note LIKE '%' || :q || '%' OR t.tags LIKE '%' || :q || '%' OR c.name LIKE '%' || :q || '%' ORDER BY t.epochMillis DESC LIMIT 30")
     suspend fun searchTxns(q: String): List<TxnRow>
@@ -140,6 +149,12 @@ interface HabitDao {
     @Query("UPDATE habit SET position = :position WHERE id = :id") suspend fun setPosition(id: Long, position: Int)
 
     @Query("SELECT * FROM habit_entry") fun observeEntries(): Flow<List<HabitEntry>>
+    @Query("SELECT * FROM habit WHERE afterHabitId = :id AND isArchived = 0") suspend fun stackedAfter(id: Long): List<Habit>
+
+    // Daily check-in
+    @Query("SELECT * FROM day_note WHERE epochDay = :day") fun observeDayNote(day: Long): Flow<DayNote?>
+    @Query("SELECT * FROM day_note WHERE mood > 0") fun observeMoods(): Flow<List<DayNote>>
+    @Upsert suspend fun upsertDayNote(n: DayNote)
     @Query("SELECT * FROM habit_entry WHERE habitId = :habitId") suspend fun entries(habitId: Long): List<HabitEntry>
     @Query("SELECT * FROM habit_entry WHERE habitId = :habitId AND epochDay = :day") suspend fun entry(habitId: Long, day: Long): HabitEntry?
     @Upsert suspend fun upsertEntry(e: HabitEntry)
@@ -224,6 +239,9 @@ interface BackupDao {
     @Query("SELECT * FROM habit") suspend fun habits(): List<Habit>
     @Query("SELECT * FROM debt") suspend fun debts(): List<Debt>
     @Query("SELECT * FROM favorite") suspend fun favorites(): List<Favorite>
+    @Query("SELECT * FROM day_note") suspend fun dayNotes(): List<DayNote>
+    @Insert suspend fun insertDayNotes(x: List<DayNote>)
+    @Query("DELETE FROM day_note") suspend fun clearDayNotes()
     @Insert suspend fun insertFavorites(x: List<Favorite>)
     @Query("DELETE FROM favorite") suspend fun clearFavorites()
     @Insert suspend fun insertDebts(x: List<Debt>)

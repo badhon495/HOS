@@ -223,7 +223,7 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
                 IconAction(HosIcons.Search, "Search") { searching = !searching; if (!searching) query = "" }
                 IconAction(HosIcons.Wallet, "Wallets") { nav.navigate(Routes.WALLETS) }
                 IconAction(HosIcons.Grid, "Categories") { nav.navigate(Routes.CATEGORIES) }
-                IconAction(HosIcons.Repeat, "Recurring") { nav.navigate(Routes.RECURRING) }
+                IconAction(HosIcons.Repeat, "Subscriptions & bills") { nav.navigate(Routes.RECURRING) }
             }
         }
         Segmented(listOf("Records", "Budgets", "Stats", "Debts"), tab, { tab = it }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -636,6 +636,38 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
             Bars(perDay.map { listOf(HosTheme.colors.terra to it) }, height = 100)
         }
     }
+    item(key = "networth") {
+        val c = HosTheme.colors
+        val dao = vm.app.database.moneyDao()
+        // Last 12 period ends, the final point being "now" for the current period.
+        val months = (11 downTo 0).map { s.month.minusMonths(it.toLong()) }
+        val points by androidx.compose.runtime.produceState(emptyList<com.hos.app.core.money.NetWorthPoint>(), s.month, s.startDay, s.records, s.wallets) {
+            val now = System.currentTimeMillis()
+            val moments = months.map { minOf(Dates.startOfDay(MoneyPeriod.end(it, s.startDay)), now) }
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.hos.app.core.money.NetWorth.history(dao.wallets(), dao.allTxns(), dao.allDebts(), moments)
+            }
+        }
+        if (points.isNotEmpty()) HosCard(Modifier.padding(top = 12.dp)) {
+            val last = points.last()
+            Text("Net worth · 12 months", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(s.settings.money(last.total), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = if (last.total < 0) c.terra else c.text, modifier = Modifier.padding(top = 4.dp))
+            val change = last.total - points.first().total
+            Text("${s.settings.money(change, signed = true)} over the year", fontSize = 12.sp, color = if (change < 0) c.terra else c.sage)
+            Spacer(Modifier.height(12.dp))
+            Lines(
+                listOf(c.sage to points.map { it.total }, c.sageMid.copy(alpha = 0.7f) to points.map { it.savings }),
+                height = 120,
+                labels = listOf(months.first(), months[months.size / 2], months.last()).map { it.month.name.take(3).lowercase().replaceFirstChar(Char::uppercase) + " " + it.year % 100 },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 10.dp)) {
+                Summary("Available", s.settings.money(last.available), if (last.available < 0) c.terra else c.text)
+                Summary("Savings", s.settings.money(last.savings), c.sageMid)
+                Summary("Debts", s.settings.money(last.debts, signed = true), if (last.debts < 0) c.terra else c.dim)
+            }
+            Text("Green line: net worth (available + savings + money owed to you − money you owe). Faint line: savings.", fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(top = 8.dp))
+        }
+    }
     item(key = "six") {
         val months = (5 downTo 0).map { s.month.minusMonths(it.toLong()) }
         val data = months.map { m ->
@@ -672,6 +704,34 @@ private fun Donut(slices: List<Pair<Color, Long>>, center: String) {
 }
 
 /** Grouped bar chart: one group per entry, one bar per (colour, value). */
+/** Line chart of [series] (same length each); handles negative values with a zero line. */
+@Composable
+private fun Lines(series: List<Pair<Color, List<Long>>>, height: Int, labels: List<String>) {
+    val c = HosTheme.colors
+    val all = series.flatMap { it.second }
+    val max = (all.maxOrNull() ?: 0L).coerceAtLeast(0L)
+    val min = (all.minOrNull() ?: 0L).coerceAtMost(0L)
+    val span = (max - min).coerceAtLeast(1L).toFloat()
+    Canvas(Modifier.fillMaxWidth().height(height.dp).padding(vertical = 4.dp)) {
+        fun y(v: Long) = size.height * (max - v) / span
+        drawLine(c.line, Offset(0f, y(0)), Offset(size.width, y(0)), 1f)
+        series.forEach { (color, values) ->
+            if (values.size < 2) return@forEach
+            val step = size.width / (values.size - 1)
+            val path = androidx.compose.ui.graphics.Path()
+            values.forEachIndexed { i, v -> if (i == 0) path.moveTo(0f, y(v)) else path.lineTo(i * step, y(v)) }
+            drawPath(path, color, style = Stroke(width = 5f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            drawCircle(color, 7f, Offset((values.size - 1) * step, y(values.last())))
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        labels.forEachIndexed { i, l ->
+            Text(l, fontSize = 11.sp, color = c.faint, modifier = Modifier.weight(1f),
+                textAlign = when (i) { 0 -> androidx.compose.ui.text.style.TextAlign.Start; labels.lastIndex -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Center })
+        }
+    }
+}
+
 @Composable
 private fun Bars(groups: List<List<Pair<Color, Long>>>, height: Int, labels: List<String>? = null) {
     val c = HosTheme.colors

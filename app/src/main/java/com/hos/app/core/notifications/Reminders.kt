@@ -159,12 +159,12 @@ object Reminders {
     )
 
     @Suppress("MissingPermission")
-    fun showHabit(context: Context, h: Habit) {
+    fun showHabit(context: Context, h: Habit, text: String? = null) {
         if (!canPost(context)) return
         val b = NotificationCompat.Builder(context, CH_HABITS)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle(h.name)
-            .setContentText(h.question.ifBlank { "Time for ${h.name}" })
+            .setContentText(text ?: h.question.ifBlank { "Time for ${h.name}" })
             .setContentIntent(openApp(context, MainActivity.OPEN_HABITS))
             .setAutoCancel(true)
         if (h.kind == HabitKind.YES_NO) {

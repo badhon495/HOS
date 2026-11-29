@@ -175,10 +175,16 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
         item(key = "day") { DayHeader(vm.today, s) }
         item(key = "quick") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 14.dp)) {
+                // Evenings plan tomorrow; until 3 pm, plan the day itself.
+                val evening = java.time.LocalTime.now().hour >= 15
+                item { HosChip(if (evening) "Plan tomorrow" else "Plan today", false, { nav.navigate(Routes.plan(if (evening) vm.today + 1 else vm.today)) }, icon = "list") }
                 item { HosChip("Search", false, { nav.navigate(Routes.SEARCH) }) }
                 item { HosChip("Week review", false, { nav.navigate(Routes.review()) }, icon = "star") }
                 item { HosChip("Year in review", false, { nav.navigate(Routes.review(LocalDate.now().year)) }, icon = "sparkles") }
             }
+        }
+        item(key = "plan") {
+            com.hos.app.feature.plan.TodayPlanCard(app, s.settings, vm.today, { nav.navigate(Routes.plan(vm.today)) }, Modifier.padding(top = 12.dp))
         }
         if (s.settings.focusTaskId != 0L) item(key = "focus") {
             Row(
@@ -246,6 +252,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
         }
 
         // 3. Tasks
+        item(key = "checkin") { com.hos.app.feature.checkin.DailyCheckIn(app, vm.today, Modifier.padding(top = 16.dp)) }
         item(key = "taskTitle") {
             SectionTitle("Tasks", Modifier.padding(top = 10.dp), action = "New task", onAction = { nav.navigate(Routes.taskEdit()) })
         }

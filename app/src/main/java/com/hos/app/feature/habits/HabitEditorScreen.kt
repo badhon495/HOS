@@ -171,6 +171,17 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                     }
                 }
             }
+            SectionTitle("Habit stack")
+            val others by app.database.habitDao().observeHabits().collectAsStateWithLifecycle(emptyList())
+            val candidates = others.filter { !it.isArchived && it.id != h.id && it.afterHabitId != h.id }
+            HosCard(padding = 8.dp) {
+                ValueRow("Do after", candidates.firstOrNull { it.id == h.afterHabitId }?.name ?: "Nothing", { dialog = "after" }, HosIcons.Repeat)
+                Text("When that habit is done, you get a nudge for this one.", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(4.dp))
+            }
+            if (dialog == "after") ChoiceDialog("Do after", listOf("Nothing") + candidates.map { it.name },
+                candidates.indexOfFirst { it.id == h.afterHabitId } + 1,
+                { i -> h = h.copy(afterHabitId = if (i == 0) null else candidates[i - 1].id) }, { dialog = null })
+
             SectionTitle("Savings reward")
             HosCard(padding = 8.dp) {
                 SwitchRow("Reward myself", rewardOn, { on ->

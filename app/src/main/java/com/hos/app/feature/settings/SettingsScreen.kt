@@ -138,7 +138,7 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                 SwitchRow("Privacy mode", s.privacyMode, { set(Keys.privacyMode, it) }, "Hide amounts")
                 ValueRow("Wallets", "Manage", { nav.navigate(Routes.WALLETS) }, HosIcons.Wallet)
                 ValueRow("Categories", "Manage", { nav.navigate(Routes.CATEGORIES) }, HosIcons.Grid)
-                ValueRow("Recurring records", "Manage", { nav.navigate(Routes.RECURRING) }, HosIcons.Repeat)
+                ValueRow("Subscriptions & bills", "Manage", { nav.navigate(Routes.RECURRING) }, HosIcons.Repeat)
             }
             Section("Habits", open == "habits", { open = if (open == "habits") "" else "habits" }) {
                 ValueRow("First day of week", DayOfWeek.of(s.firstDayOfWeek).getDisplayName(TextStyle.FULL, Locale.US), { dialog = "week" })

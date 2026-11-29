@@ -41,9 +41,9 @@ class MoneyRepository(
     suspend fun scheduleBills() = dao.allRecurring().forEach { Reminders.scheduleBill(context, it) }
 
     /** New debt; with a wallet, the money moves now (lent = out, borrowed = in). */
-    suspend fun addDebt(d: Debt, walletId: Long?) {
+    suspend fun addDebt(d: Debt, walletId: Long?, at: Long = System.currentTimeMillis()) {
         dao.upsertDebt(d)
-        if (walletId != null) saveTxn(debtTxn(d, walletId, settling = false))
+        if (walletId != null) saveTxn(debtTxn(d, walletId, settling = false).copy(epochMillis = at))
     }
 
     /** Marks paid; with a wallet, the repayment is recorded there. */
@@ -153,18 +153,31 @@ class HabitRepository(private val context: Context, val dao: HabitDao, private v
             dao.upsertEntry(HabitEntry(habitId, day, EntryValue.YES_MANUAL, e?.notes ?: ""))
         }
         syncReward(habitId, day)
+        nudgeStack(habitId, day)
     }
 
     suspend fun markDone(habitId: Long, day: Long) {
         val e = dao.entry(habitId, day)
         dao.upsertEntry(HabitEntry(habitId, day, EntryValue.YES_MANUAL, e?.notes ?: ""))
         syncReward(habitId, day)
+        nudgeStack(habitId, day)
     }
 
     suspend fun setEntry(habitId: Long, day: Long, value: Int, notes: String) {
         if (value == EntryValue.UNKNOWN && notes.isBlank()) dao.deleteEntry(habitId, day)
         else dao.upsertEntry(HabitEntry(habitId, day, value, notes))
         syncReward(habitId, day)
+        nudgeStack(habitId, day)
+    }
+
+    /** Habit stacking: finishing [habitId] today suggests the habits set to come after it. */
+    suspend fun nudgeStack(habitId: Long, day: Long) {
+        if (day != Dates.today()) return
+        val h = dao.habit(habitId) ?: return
+        if (!HabitMath.isDoneValue(h, dao.entry(habitId, day)?.value)) return
+        dao.stackedAfter(habitId)
+            .filter { next -> !HabitMath.isDoneValue(next, dao.entry(next.id, day)?.value) }
+            .forEach { next -> Reminders.showHabit(context, next, "Next up after ${h.name}") }
     }
 
     /**

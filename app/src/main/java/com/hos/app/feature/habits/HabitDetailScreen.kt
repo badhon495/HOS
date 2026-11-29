@@ -119,6 +119,23 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
                 Text("Tap to toggle · long-press for notes and skip", fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(top = 8.dp))
             }
         }
+        item {
+            val notes by remember { app.database.habitDao().observeMoods() }.collectAsStateWithLifecycle(emptyList())
+            com.hos.app.feature.checkin.moodPattern(stats, notes)?.let { (on, off) ->
+                HosCard(Modifier.padding(top = 12.dp)) {
+                    Text("Mood", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = c.text)
+                    Text(
+                        "Days you did it: %.1f / 5 · other days: %.1f / 5".format(on, off),
+                        fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp),
+                    )
+                    val diff = on - off
+                    if (kotlin.math.abs(diff) >= 0.3) Text(
+                        if (diff > 0) "You tend to feel better on days you do this." else "Your mood is usually lower on days you do this.",
+                        fontSize = 12.sp, color = if (diff > 0) c.sage else c.faint, modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+        }
 
         item { SectionTitle("By weekday") }
         item { HosCard { WeekdayBars(stats, today, color) } }

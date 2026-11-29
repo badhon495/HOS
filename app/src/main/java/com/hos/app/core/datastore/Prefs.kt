@@ -48,6 +48,10 @@ data class AppSettings(
     val monthStartDay: Int = 1,
     /** Suggest records from bank / mobile-money SMS. */
     val smsSuggest: Boolean = false,
+    /** Day plan: the day it is for, and the chosen task / habit ids (comma separated). */
+    val planDay: Long = 0L,
+    val planTasks: String = "",
+    val planHabits: String = "",
 )
 
 private val Context.dataStore by preferencesDataStore("settings")
@@ -79,6 +83,9 @@ object Keys {
     val focusStartedAt = longPreferencesKey("focus_started_at")
     val monthStartDay = intPreferencesKey("month_start_day")
     val smsSuggest = booleanPreferencesKey("sms_suggest")
+    val planDay = longPreferencesKey("plan_day")
+    val planTasks = stringPreferencesKey("plan_tasks")
+    val planHabits = stringPreferencesKey("plan_habits")
 }
 
 class PrefsRepository(private val context: Context) {
@@ -112,10 +119,17 @@ class PrefsRepository(private val context: Context) {
             focusStartedAt = p[Keys.focusStartedAt] ?: d.focusStartedAt,
             monthStartDay = p[Keys.monthStartDay] ?: d.monthStartDay,
             smsSuggest = p[Keys.smsSuggest] ?: d.smsSuggest,
+            planDay = p[Keys.planDay] ?: d.planDay,
+            planTasks = p[Keys.planTasks] ?: d.planTasks,
+            planHabits = p[Keys.planHabits] ?: d.planHabits,
         )
     }.distinctUntilChanged()
 
     suspend fun current(): AppSettings = settings.first()
+
+    suspend fun savePlan(day: Long, tasks: List<Long>, habits: List<Long>) = context.dataStore.edit {
+        it[Keys.planDay] = day; it[Keys.planTasks] = tasks.joinToString(","); it[Keys.planHabits] = habits.joinToString(",")
+    }
 
     suspend fun startFocus(taskId: Long, at: Long) = context.dataStore.edit { it[Keys.focusTaskId] = taskId; it[Keys.focusStartedAt] = at }
 

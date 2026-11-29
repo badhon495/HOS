@@ -114,6 +114,8 @@ object Routes {
     const val GOAL_DETAIL = "goal/{id}"
     fun goalDetail(id: Long) = "goal/$id"
     const val SEARCH = "search"
+    const val PLAN = "plan/{day}"
+    fun plan(day: Long) = "plan/$day"
     const val REVIEW = "review?year={year}"
     fun review(year: Int = 0) = "review?year=$year" // 0 = this week
     const val FOCUS = "focus/{id}"
@@ -229,6 +231,7 @@ fun HosApp(
                         HabitEditorScreen(app, it.arguments!!.getLong("id"), it.arguments!!.getLong("goalId"), back)
                     }
                     composable(Routes.SEARCH) { SearchScreen(app, nav) }
+                    composable(Routes.PLAN, listOf(longArg("day"))) { com.hos.app.feature.plan.PlanScreen(app, it.arguments!!.getLong("day"), back) }
                     composable(Routes.REVIEW, listOf(navArgument("year") { type = NavType.IntType; defaultValue = 0 })) {
                         ReviewScreen(app, it.arguments!!.getInt("year"), nav)
                     }

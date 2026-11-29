@@ -26,6 +26,18 @@ object BudgetMath {
     }
 
 
+    /** What a repeating amount costs per month on average (a year = 12 months, 365.25 days). */
+    fun monthlyEquivalent(amount: Long, unit: Int, every: Int): Long {
+        val n = every.coerceAtLeast(1).toDouble()
+        val perMonth = when (unit) {
+            com.hos.app.core.database.PeriodUnit.DAY -> amount * 365.25 / 12 / n
+            com.hos.app.core.database.PeriodUnit.WEEK -> amount * 365.25 / 7 / 12 / n
+            com.hos.app.core.database.PeriodUnit.MONTH -> amount / n
+            else -> amount / 12.0 / n
+        }
+        return perMonth.roundToLong()
+    }
+
     fun ids(csv: String): Set<Long> = csv.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
     fun tags(csv: String): Set<String> = csv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 

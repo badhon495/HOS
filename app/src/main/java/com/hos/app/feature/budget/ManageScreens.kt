@@ -1,5 +1,7 @@
 package com.hos.app.feature.budget
 
+import com.hos.app.ui.HosCard
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -262,10 +264,25 @@ fun RecurringScreen(app: HosApplication, onBack: () -> Unit) {
     val list by dao.observeRecurring().collectAsStateWithLifecycle(emptyList())
     val settings by app.prefs.settings.collectAsStateWithLifecycle(AppSettings())
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        ScreenHeader("Recurring records", subtitle = "Added automatically when due", onBack = onBack)
+        ScreenHeader("Subscriptions & bills", subtitle = "Recurring records, added automatically when due", onBack = onBack)
+        // Price changes: compare the two newest records each rule generated (they may have been edited).
+        val lastTwo by produceState(emptyMap<Long, List<Long>>(), list) { value = list.associate { it.id to dao.lastRecurringAmounts(it.id) } }
         LazyColumn(contentPadding = PaddingValues(16.dp)) {
             if (list.isEmpty()) item { Text("Set \"Repeat\" when adding a record to make it recurring.", color = c.faint, fontSize = 13.sp) }
+            val ongoing = list.filter { it.endMillis == null || it.endMillis > System.currentTimeMillis() }
+            val out = ongoing.filter { it.type == TxnType.EXPENSE }.sumOf { com.hos.app.core.money.BudgetMath.monthlyEquivalent(it.amountMinor, it.unit, it.every) }
+            val inc = ongoing.filter { it.type == TxnType.INCOME }.sumOf { com.hos.app.core.money.BudgetMath.monthlyEquivalent(it.amountMinor, it.unit, it.every) }
+            if (out > 0 || inc > 0) item {
+                HosCard(Modifier.padding(bottom = 10.dp)) {
+                    Text("You pay", fontSize = 12.sp, color = c.dim)
+                    Text("${settings.money(out)} a month", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = c.terra)
+                    Text("${settings.money(out * 12)} a year · ${ongoing.count { it.type == TxnType.EXPENSE }} subscriptions and bills", fontSize = 12.sp, color = c.faint)
+                    if (inc > 0) Text("Recurring income ${settings.money(inc)} a month", fontSize = 12.sp, color = c.sage, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
             items(list, key = { it.id }) { r ->
+                val amounts = lastTwo[r.id].orEmpty()
+                val rise = if (r.type == TxnType.EXPENSE && amounts.size == 2 && amounts[0] > amounts[1]) amounts[1] else null
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(ListRowShape).background(c.card).padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
@@ -273,6 +290,7 @@ fun RecurringScreen(app: HosApplication, onBack: () -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(r.title.ifBlank { if (r.type == TxnType.INCOME) "Income" else if (r.type == TxnType.EXPENSE) "Expense" else "Transfer" }, fontSize = 15.sp, color = c.text)
                         Text("${Dates.unitName(r.unit, r.every)} · next ${Dates.relativeDay(Dates.dayOf(r.nextMillis))}", fontSize = 12.sp, color = c.faint)
+                        if (rise != null) Text("Went up from ${settings.money(rise)} to ${settings.money(amounts[0])}", fontSize = 12.sp, color = c.terra)
                     }
                     Text(settings.money(if (r.type == TxnType.EXPENSE) -r.amountMinor else r.amountMinor, signed = r.type != TxnType.TRANSFER), fontSize = 14.sp,
                         color = if (r.type == TxnType.EXPENSE) c.terra else c.sage)
