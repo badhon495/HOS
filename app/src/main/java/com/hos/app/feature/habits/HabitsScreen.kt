@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -130,10 +131,10 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
         if (s.goals.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
                 if (!s.showArchived) item(key = "now") {
-                    HosChip("Now · ${timeOfDayNames[partNow]}", nowOnly, { nowOnly = !nowOnly }, icon = "clock")
+                    HosChip("Now · ${timeOfDayNames[partNow]}", nowOnly, { nowOnly = !nowOnly }, chipSize, icon = "clock")
                 }
-                item(key = "all") { HosChip("All", s.goalFilter == null, { vm.setGoal(null) }) }
-                items(s.goals, key = { it.id }) { g -> HosChip(g.title, s.goalFilter == g.id, { vm.setGoal(g.id) }, color = paletteColor(g.color), icon = g.emoji) }
+                item(key = "all") { HosChip("All", s.goalFilter == null, { vm.setGoal(null) }, chipSize) }
+                items(s.goals, key = { it.id }) { g -> HosChip(g.title, s.goalFilter == g.id, { vm.setGoal(g.id) }, chipSize, color = paletteColor(g.color), icon = g.emoji) }
             }
         }
 
@@ -168,7 +169,6 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                     }
                 }
             }
-            if (!s.showArchived) item(key = "growth") { GrowthStrip(app, vm.today) { nav.navigate(Routes.GROWTH) } }
             // "Now": what fits this part of the day and is still to do. Otherwise grouped by time of day once any habit has one.
             val shown = if (nowOnly) s.habits.filter { (it.habit.timeOfDay == partNow || it.habit.timeOfDay == com.hos.app.core.database.TimeOfDay.ANY) && it.dueToday && !it.doneToday } else s.habits
             if (nowOnly && shown.isEmpty() && s.habits.isNotEmpty()) item(key = "nowEmpty") {
@@ -223,6 +223,9 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
         ChoiceDialog("Sort habits", HabitSort.entries.map { it.label }, s.sort.ordinal, { vm.setSort(HabitSort.entries[it]) }, { sortDialog = false })
     }
 }
+
+// One width for the filter chips so the row reads as a set; longer labels still grow.
+private val chipSize = Modifier.widthIn(min = 112.dp)
 
 private val timeOfDayNames = listOf("Any time", "Morning", "Afternoon", "Evening", "Night")
 

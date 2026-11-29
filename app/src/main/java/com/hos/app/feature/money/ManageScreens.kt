@@ -1,4 +1,4 @@
-package com.hos.app.feature.budget
+package com.hos.app.feature.money
 
 import com.hos.app.ui.HosCard
 import androidx.compose.runtime.produceState
@@ -10,16 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -58,6 +53,7 @@ import com.hos.app.ui.ColorPicker
 import com.hos.app.ui.IconBadge
 import com.hos.app.ui.IconPicker
 import com.hos.app.ui.HosIcons
+import com.hos.app.ui.EditorPage
 import com.hos.app.ui.HosTextField
 import com.hos.app.ui.IconAction
 import com.hos.app.ui.LocalSnackbar
@@ -67,7 +63,6 @@ import com.hos.app.ui.Segmented
 import com.hos.app.ui.SwitchRow
 import com.hos.app.ui.money
 import com.hos.app.ui.paletteColor
-import com.hos.app.ui.theme.DialogShape
 import com.hos.app.ui.theme.HosTheme
 import com.hos.app.ui.theme.ListRowShape
 import kotlinx.coroutines.launch
@@ -150,51 +145,37 @@ private fun WalletDialog(app: HosApplication, initial: Wallet, goals: List<LifeG
     var rateText by remember { mutableStateOf(initial.rateToMain.toString()) }
     var goalText by remember { mutableStateOf(initial.goalMinor?.let { Money.toInput(it) } ?: "") }
     var picker by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss, shape = DialogShape, containerColor = c.card,
-        title = { Text(if (initial.id == 0L) "New wallet" else "Edit wallet", color = c.text) },
-        text = {
-            Column(Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState())) {
-                Segmented(listOf("Available", "Savings"), w.kind, { w = w.copy(kind = it) }, Modifier.padding(bottom = 8.dp))
-                HosTextField(w.name, { w = w.copy(name = it) }, if (w.kind == WalletKind.SAVINGS) "Name, e.g. Emergency fund" else "Name, e.g. bKash")
-                HosTextField(initialText, { initialText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' } }, "Starting balance", keyboardType = KeyboardType.Decimal)
-                if (w.kind == WalletKind.SAVINGS) {
-                    HosTextField(goalText, { goalText = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Savings goal (optional)", keyboardType = KeyboardType.Decimal)
-                    ValueRow("Reach by", w.goalEpochDay?.let { Dates.shortDate(it) } ?: "No deadline", { picker = "date" }, HosIcons.Calendar)
-                    if (goals.isNotEmpty()) ValueRow("Life goal", goals.firstOrNull { it.id == w.goalId }?.title ?: "None", { picker = "goal" }, HosIcons.Target)
-                }
-                HosTextField(w.currency, { w = w.copy(currency = it.uppercase().take(4)) }, "Currency code")
-                HosTextField(rateText, { rateText = it.filter { ch -> ch.isDigit() || ch == '.' } }, "1 ${w.currency} = ? in main currency", keyboardType = KeyboardType.Decimal)
-                IconPicker(w.emoji) { w = w.copy(emoji = it) }
-                ColorPicker(w.color) { w = w.copy(color = it) }
-                SwitchRow("Hide from total", w.isHidden, { w = w.copy(isHidden = it) })
-                if (initial.id != 0L) SwitchRow("Archived", w.isArchived, { w = w.copy(isArchived = it) })
-            }
+    EditorPage(
+        if (initial.id == 0L) "New wallet" else "Edit wallet", onDismiss, saveEnabled = w.name.isNotBlank(),
+        onSave = {
+            val savings = w.kind == WalletKind.SAVINGS
+            val saved = w.copy(name = w.name.trim(), initialMinor = initialText.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0,
+                rateToMain = rateText.toDoubleOrNull()?.takeIf { it > 0 } ?: 1.0,
+                // Goal fields only mean something on savings accounts.
+                goalMinor = goalText.toDoubleOrNull()?.takeIf { savings && it > 0 }?.let { Money.toMinor(it) },
+                goalEpochDay = w.goalEpochDay.takeIf { savings }, goalId = w.goalId.takeIf { savings })
+            scope.launch { app.database.moneyDao().upsertWallet(saved) }
         },
-        confirmButton = {
-            TextButton(enabled = w.name.isNotBlank(), onClick = {
-                val savings = w.kind == WalletKind.SAVINGS
-                val saved = w.copy(name = w.name.trim(), initialMinor = initialText.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0,
-                    rateToMain = rateText.toDoubleOrNull()?.takeIf { it > 0 } ?: 1.0,
-                    // Goal fields only mean something on savings accounts.
-                    goalMinor = goalText.toDoubleOrNull()?.takeIf { savings && it > 0 }?.let { Money.toMinor(it) },
-                    goalEpochDay = w.goalEpochDay.takeIf { savings }, goalId = w.goalId.takeIf { savings })
-                scope.launch { app.database.moneyDao().upsertWallet(saved) }
-                onDismiss()
-            }) { Text("Save", color = c.sage) }
-        },
-        dismissButton = {
-            Row {
-                if (initial.id != 0L) TextButton(onClick = {
-                    scope.launch {
-                        if (!app.money.deleteWalletIfUnused(initial)) snackbar?.show("Wallet has records — archive it instead")
-                    }
-                    onDismiss()
-                }) { Text("Delete", color = c.terra) }
-                TextButton(onClick = onDismiss) { Text("Cancel", color = c.dim) }
-            }
-        },
-    )
+        onDelete = if (initial.id == 0L) null else ({
+            scope.launch { if (!app.money.deleteWalletIfUnused(initial)) snackbar?.show("Wallet has records — archive it instead") }
+        }),
+        deleteTitle = "Delete wallet?", deleteText = "Only a wallet with no records can be deleted.",
+    ) {
+        Segmented(listOf("Available", "Savings"), w.kind, { w = w.copy(kind = it) }, Modifier.padding(bottom = 8.dp))
+        HosTextField(w.name, { w = w.copy(name = it) }, if (w.kind == WalletKind.SAVINGS) "Name, e.g. Emergency fund" else "Name, e.g. bKash")
+        HosTextField(initialText, { initialText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' } }, "Starting balance", keyboardType = KeyboardType.Decimal)
+        if (w.kind == WalletKind.SAVINGS) {
+            HosTextField(goalText, { goalText = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Savings goal (optional)", keyboardType = KeyboardType.Decimal)
+            ValueRow("Reach by", w.goalEpochDay?.let { Dates.shortDate(it) } ?: "No deadline", { picker = "date" }, HosIcons.Calendar)
+            if (goals.isNotEmpty()) ValueRow("Life goal", goals.firstOrNull { it.id == w.goalId }?.title ?: "None", { picker = "goal" }, HosIcons.Target)
+        }
+        HosTextField(w.currency, { w = w.copy(currency = it.uppercase().take(4)) }, "Currency code")
+        HosTextField(rateText, { rateText = it.filter { ch -> ch.isDigit() || ch == '.' } }, "1 ${w.currency} = ? in main currency", keyboardType = KeyboardType.Decimal)
+        IconPicker(w.emoji) { w = w.copy(emoji = it) }
+        ColorPicker(w.color) { w = w.copy(color = it) }
+        SwitchRow("Hide from total", w.isHidden, { w = w.copy(isHidden = it) })
+        if (initial.id != 0L) SwitchRow("Archived", w.isArchived, { w = w.copy(isArchived = it) })
+    }
     when (picker) {
         "date" -> DayPickerDialog(w.goalEpochDay ?: (Dates.today() + 365), { w = w.copy(goalEpochDay = it) }, { picker = null })
         "goal" -> ChoiceDialog("Life goal", listOf("None") + goals.map { it.title }, goals.indexOfFirst { it.id == w.goalId } + 1,
@@ -231,29 +212,17 @@ fun CategoriesScreen(app: HosApplication, onBack: () -> Unit) {
     editing?.let { initial ->
         val scope = rememberCoroutineScope()
         var cat by remember(initial) { mutableStateOf(initial) }
-        AlertDialog(
-            onDismissRequest = { editing = null }, shape = DialogShape, containerColor = c.card,
-            title = { Text(if (initial.id == 0L) "New category" else "Edit category", color = c.text) },
-            text = {
-                Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
-                    HosTextField(cat.name, { cat = cat.copy(name = it) }, "Name")
-                    IconPicker(cat.emoji) { cat = cat.copy(emoji = it) }
-                    ColorPicker(cat.color) { cat = cat.copy(color = it) }
-                    if (initial.id != 0L) SwitchRow("Archived", cat.isArchived, { cat = cat.copy(isArchived = it) }, "Hidden from pickers, records kept")
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = cat.name.isNotBlank(), onClick = { scope.launch { dao.upsertCategory(cat.copy(name = cat.name.trim())) }; editing = null }) {
-                    Text("Save", color = c.sage)
-                }
-            },
-            dismissButton = {
-                Row {
-                    if (initial.id != 0L) TextButton(onClick = { scope.launch { dao.deleteCategory(initial) }; editing = null }) { Text("Delete", color = c.terra) }
-                    TextButton(onClick = { editing = null }) { Text("Cancel", color = c.dim) }
-                }
-            },
-        )
+        EditorPage(
+            if (initial.id == 0L) "New category" else "Edit category", { editing = null }, saveEnabled = cat.name.isNotBlank(),
+            onSave = { scope.launch { dao.upsertCategory(cat.copy(name = cat.name.trim())) } },
+            onDelete = if (initial.id == 0L) null else ({ scope.launch { dao.deleteCategory(initial) } }),
+            deleteTitle = "Delete category?",
+        ) {
+            HosTextField(cat.name, { cat = cat.copy(name = it) }, "Name")
+            IconPicker(cat.emoji) { cat = cat.copy(emoji = it) }
+            ColorPicker(cat.color) { cat = cat.copy(color = it) }
+            if (initial.id != 0L) SwitchRow("Archived", cat.isArchived, { cat = cat.copy(isArchived = it) }, "Hidden from pickers, records kept")
+        }
     }
 }
 

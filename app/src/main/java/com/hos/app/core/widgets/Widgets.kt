@@ -92,8 +92,8 @@ class BalanceWidget : GlanceAppWidget() {
             Money.format(total, s.currencySymbol, s.symbolAfter, hide = s.privacyMode || s.hideBalance || s.appLock)
         }
         show(balance) { text ->
-            Title("Available balance", context.open(MainActivity.OPEN_BUDGET))
-            Text(text, GlanceModifier.clickable(context.open(MainActivity.OPEN_BUDGET)), TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold))
+            Title("Available balance", context.open(MainActivity.OPEN_MONEY))
+            Text(text, GlanceModifier.clickable(context.open(MainActivity.OPEN_MONEY)), TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold))
             Spacer(GlanceModifier.height(8.dp))
             Button("Spend", context.open(MainActivity.OPEN_SPEND))
         }
@@ -201,7 +201,7 @@ class FavoritesWidget : GlanceAppWidget() {
         val app = context.app
         val data = combine(app.database.moneyDao().observeFavorites(), app.prefs.settings) { favs, s -> favs to s }
         show(data) { (favs, s) ->
-            Title("Favourites · tap to add", context.open(MainActivity.OPEN_BUDGET))
+            Title("Favourites · tap to add", context.open(MainActivity.OPEN_MONEY))
             if (favs.isEmpty()) Empty("Star a record in HOS to see it here")
             LazyColumn {
                 items(favs, itemId = { it.id }) { f ->

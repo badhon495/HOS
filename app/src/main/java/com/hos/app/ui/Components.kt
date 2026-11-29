@@ -180,6 +180,7 @@ fun PillButton(
 fun HosChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null, icon: String? = null) {
     val c = HosTheme.colors
     Row(
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(PillShape)

@@ -91,7 +91,7 @@ class MainActivity : FragmentActivity() {
         const val OPEN_HOME = "home"
         const val OPEN_HABITS = "habits"
         const val OPEN_TASKS = "tasks"
-        const val OPEN_BUDGET = "budget"
+        const val OPEN_MONEY = "budget"
         const val OPEN_SPEND = "spend"
         const val OPEN_NEW_TASK = "task"
         const val OPEN_REVIEW = "review"

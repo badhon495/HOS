@@ -27,7 +27,7 @@ class BaselineProfileGenerator {
         // Fresh install shows onboarding first.
         device.findObject(By.text("Skip"))?.click()
         device.wait(Until.hasObject(By.text("Available balance")), 5_000)
-        for (tab in listOf("Budget", "Habits", "Tasks", "Settings", "Home")) {
+        for (tab in listOf("Money", "Habits", "Tasks", "Settings", "Home")) {
             device.findObject(By.desc(tab))?.click() ?: device.findObject(By.text(tab))?.click()
             device.waitForIdle()
             // Scroll each tab so list measure/prefetch/draw paths are precompiled too, not only first frames.
@@ -37,9 +37,9 @@ class BaselineProfileGenerator {
             device.swipe(x, device.displayHeight / 4, x, device.displayHeight * 3 / 4, 15)
             device.waitForIdle()
         }
-        // Sub-screens people use daily: Budget tabs and month switching, Tasks views.
+        // Sub-screens people use daily: Money tabs and month switching, Tasks views.
         fun tap(label: String) { (device.findObject(By.desc(label)) ?: device.findObject(By.text(label)))?.click(); device.waitForIdle() }
-        tap("Budget")
+        tap("Money")
         for (t in listOf("Budgets", "Stats", "Debts", "Records")) tap(t)
         tap("Previous month"); tap("Next month")
         tap("Tasks")

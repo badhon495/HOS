@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,12 +27,12 @@ import com.hos.app.core.database.Task
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.EmptyState
 import com.hos.app.ui.HosCard
+import com.hos.app.ui.EditorPage
 import com.hos.app.ui.HosTextField
 import com.hos.app.ui.LocalSnackbar
 import com.hos.app.ui.PillButton
 import com.hos.app.ui.PillStyle
 import com.hos.app.ui.ScreenHeader
-import com.hos.app.ui.theme.DialogShape
 import com.hos.app.ui.theme.HosTheme
 import kotlinx.coroutines.launch
 
@@ -92,29 +90,13 @@ private fun RoutineDialog(app: HosApplication, initial: Routine, onDismiss: () -
     var name by remember { mutableStateOf(initial.name) }
     var steps by remember { mutableStateOf(initial.steps) }
     val ok = name.isNotBlank() && steps.lines().any { it.isNotBlank() }
-    AlertDialog(
-        onDismissRequest = onDismiss, shape = DialogShape, containerColor = c.card,
-        title = { Text(if (initial.id == 0L) "New routine" else "Edit routine", color = c.text) },
-        text = {
-            Column {
-                HosTextField(name, { name = it }, "Name, e.g. Morning routine")
-                HosTextField(steps, { steps = it }, "Steps, one per line", singleLine = false)
-            }
-        },
-        confirmButton = {
-            TextButton(enabled = ok, onClick = {
-                app.applicationScope.launch { app.database.habitDao().upsertRoutine(initial.copy(name = name.trim(), steps = steps.trim())) }
-                onDismiss()
-            }) { Text("Save", color = if (ok) c.sage else c.faint) }
-        },
-        dismissButton = {
-            Row {
-                if (initial.id != 0L) TextButton(onClick = {
-                    app.applicationScope.launch { app.database.habitDao().deleteRoutine(initial) }
-                    onDismiss()
-                }) { Text("Delete", color = c.terra) }
-                TextButton(onClick = onDismiss) { Text("Cancel", color = c.dim) }
-            }
-        },
-    )
+    EditorPage(
+        if (initial.id == 0L) "New routine" else "Edit routine", onDismiss, saveEnabled = ok,
+        onSave = { app.applicationScope.launch { app.database.habitDao().upsertRoutine(initial.copy(name = name.trim(), steps = steps.trim())) } },
+        onDelete = if (initial.id == 0L) null else ({ app.applicationScope.launch { app.database.habitDao().deleteRoutine(initial) } }),
+        deleteTitle = "Delete routine?",
+    ) {
+        HosTextField(name, { name = it }, "Name, e.g. Morning routine")
+        HosTextField(steps, { steps = it }, "Steps, one per line", singleLine = false)
+    }
 }

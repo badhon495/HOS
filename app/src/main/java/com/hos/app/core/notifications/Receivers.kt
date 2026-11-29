@@ -56,7 +56,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         if (settings.billReminders) {
                             val amount = Money.format(r.amountMinor, settings.currencySymbol, settings.symbolAfter, settings.privacyMode)
                             Reminders.showSimple(context, Reminders.CH_BILLS, Reminders.billCode(id), "Due tomorrow: ${r.title.ifBlank { "recurring payment" }}",
-                                "$amount will be recorded tomorrow", MainActivity.OPEN_BUDGET)
+                                "$amount will be recorded tomorrow", MainActivity.OPEN_MONEY)
                         }
                         Reminders.scheduleBill(context, r, r.occurrenceAfter(r.nextMillis))
                     }
@@ -71,7 +71,7 @@ class ReminderReceiver : BroadcastReceiver() {
                             val amount = Money.format(d.remainingMinor, settings.currencySymbol, settings.symbolAfter, settings.privacyMode)
                             Reminders.showSimple(context, Reminders.CH_BILLS, Reminders.debtCode(id),
                                 if (d.iOwe) "Pay back ${d.person} today" else "${d.person} owes you today",
-                                "$amount due" + if (d.note.isNotBlank()) " · ${d.note}" else "", MainActivity.OPEN_BUDGET)
+                                "$amount due" + if (d.note.isNotBlank()) " · ${d.note}" else "", MainActivity.OPEN_MONEY)
                         }
                     }
                     Reminders.ACTION_PLAN -> {

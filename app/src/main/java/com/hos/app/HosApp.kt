@@ -58,13 +58,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.hos.app.core.datastore.AppSettings
-import com.hos.app.feature.budget.BudgetDetailScreen
-import com.hos.app.feature.budget.BudgetEditorScreen
-import com.hos.app.feature.budget.BudgetScreen
-import com.hos.app.feature.budget.CategoriesScreen
-import com.hos.app.feature.budget.RecurringScreen
-import com.hos.app.feature.budget.TxnEditorScreen
-import com.hos.app.feature.budget.WalletsScreen
+import com.hos.app.feature.money.BudgetDetailScreen
+import com.hos.app.feature.money.BudgetEditorScreen
+import com.hos.app.feature.money.MoneyScreen
+import com.hos.app.feature.money.CategoriesScreen
+import com.hos.app.feature.money.RecurringScreen
+import com.hos.app.feature.money.TxnEditorScreen
+import com.hos.app.feature.money.WalletsScreen
 import com.hos.app.feature.habits.GoalEditorScreen
 import com.hos.app.feature.habits.GoalDetailScreen
 import com.hos.app.feature.tasks.FocusScreen
@@ -91,7 +91,7 @@ import com.hos.app.ui.theme.PillShape
 
 object Routes {
     const val HOME = "home"
-    const val BUDGET = "budget"
+    const val MONEY = "money"
     const val HABITS = "habits"
     const val TASKS = "tasks"
     const val SETTINGS = "settings"
@@ -105,6 +105,8 @@ object Routes {
     const val RECURRING = "recurring"
     const val BUDGET_EDIT = "budgetEdit?id={id}"
     fun budgetEdit(id: Long = 0) = "budgetEdit?id=$id"
+    const val DEBT_EDIT = "debtEdit?id={id}"
+    fun debtEdit(id: Long = 0) = "debtEdit?id=$id"
     const val BUDGET_DETAIL = "budgetDetail/{id}"
     fun budgetDetail(id: Long) = "budgetDetail/$id"
 
@@ -132,7 +134,7 @@ object Routes {
     const val TASK_EDIT = "taskEdit?id={id}&habitId={habitId}"
     fun taskEdit(id: Long = 0, habitId: Long = 0) = "taskEdit?id=$id&habitId=$habitId"
 
-    val tabs = listOf(HOME, BUDGET, HABITS, TASKS, SETTINGS)
+    val tabs = listOf(HOME, MONEY, HABITS, TASKS, SETTINGS)
 }
 
 private val longArg = { name: String -> navArgument(name) { type = NavType.LongType; defaultValue = 0L } }
@@ -170,7 +172,7 @@ fun HosApp(
             when (pendingOpen) {
                 MainActivity.OPEN_HABITS -> nav.navigate(Routes.HABITS) { launchSingleTop = true }
                 MainActivity.OPEN_TASKS -> nav.navigate(Routes.TASKS) { launchSingleTop = true }
-                MainActivity.OPEN_BUDGET -> nav.navigate(Routes.BUDGET) { launchSingleTop = true }
+                MainActivity.OPEN_MONEY -> nav.navigate(Routes.MONEY) { launchSingleTop = true }
                 MainActivity.OPEN_SPEND -> nav.navigate(Routes.txn(type = 0))
                 MainActivity.OPEN_NEW_TASK -> nav.navigate(Routes.taskEdit())
                 MainActivity.OPEN_REVIEW -> nav.navigate(Routes.review())
@@ -210,7 +212,7 @@ fun HosApp(
                 ) {
                     val back: () -> Unit = { nav.popBackStack() }
                     composable(Routes.HOME) { HomeScreen(app, nav) }
-                    composable(Routes.BUDGET) { BudgetScreen(app, nav) }
+                    composable(Routes.MONEY) { MoneyScreen(app, nav) }
                     composable(Routes.HABITS) { HabitsScreen(app, nav) }
                     composable(Routes.TASKS) { TasksScreen(app, nav) }
                     composable(Routes.SETTINGS) { SettingsScreen(app, nav) }
@@ -225,6 +227,7 @@ fun HosApp(
                     composable(Routes.WALLETS) { WalletsScreen(app, back) }
                     composable(Routes.CATEGORIES) { CategoriesScreen(app, back) }
                     composable(Routes.RECURRING) { RecurringScreen(app, back) { nav.navigate(Routes.txn()) } }
+                    composable(Routes.DEBT_EDIT, listOf(longArg("id"))) { com.hos.app.feature.money.DebtEditorScreen(app, it.arguments!!.getLong("id"), back) }
                     composable(Routes.BUDGET_EDIT, listOf(longArg("id"))) { BudgetEditorScreen(app, it.arguments!!.getLong("id"), back) }
                     composable(Routes.BUDGET_DETAIL, listOf(longArg("id"))) { BudgetDetailScreen(app, it.arguments!!.getLong("id"), nav) }
 
@@ -303,7 +306,7 @@ private fun HosBottomNav(nav: NavController) {
     val items: List<Triple<String, String, ImageVector>> = remember {
         listOf(
             Triple(Routes.HOME, "Home", HosIcons.Home),
-            Triple(Routes.BUDGET, "Budget", HosIcons.Wallet),
+            Triple(Routes.MONEY, "Money", HosIcons.Wallet),
             Triple(Routes.HABITS, "Habits", HosIcons.Habits),
             Triple(Routes.TASKS, "Tasks", HosIcons.Tasks),
             Triple(Routes.SETTINGS, "Settings", HosIcons.Settings),

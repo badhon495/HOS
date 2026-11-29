@@ -143,7 +143,7 @@ fun GoalDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     )
     val yearStart = remember { Dates.startOfDay(java.time.LocalDate.ofEpochDay(today).withDayOfYear(1).toEpochDay()) }
     val goalTxns by remember(id) { app.database.moneyDao().observeForGoal(id, yearStart) }.collectAsStateWithLifecycle(emptyList())
-    val budgetProgress by remember { com.hos.app.feature.budget.observeBudgetProgress(app, today) }.collectAsStateWithLifecycle(emptyList())
+    val budgetProgress by remember { com.hos.app.feature.money.observeBudgetProgress(app, today) }.collectAsStateWithLifecycle(emptyList())
     val goalBudgets = budgetProgress.filter { it.budget.goalId == id && !it.budget.isArchived }
     // Habit strength a month ago, for the trend line.
     // Under a week of entries the trend says nothing, so it is hidden.
@@ -232,7 +232,7 @@ fun GoalDetailScreen(app: HosApplication, id: Long, nav: NavController) {
                     }
                 }
                 items(goalBudgets, key = { "b${it.budget.id}" }) { p ->
-                    com.hos.app.feature.budget.BudgetCard(p, settings, Modifier.padding(bottom = 8.dp)) { nav.navigate(Routes.budgetDetail(p.budget.id)) }
+                    com.hos.app.feature.money.BudgetCard(p, settings, Modifier.padding(bottom = 8.dp)) { nav.navigate(Routes.budgetDetail(p.budget.id)) }
                 }
             }
             item(key = "timeline") {

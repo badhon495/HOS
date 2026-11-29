@@ -293,7 +293,7 @@ object Reminders {
         val n = builder(context, CH_BUDGET)
             .setContentTitle(title)
             .setContentText(text)
-            .setContentIntent(openApp(context, MainActivity.OPEN_BUDGET))
+            .setContentIntent(openApp(context, MainActivity.OPEN_MONEY))
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(budgetCode(budgetId), n)

@@ -26,6 +26,14 @@ object QuitMath {
     /** Days celebrated with a notification. */
     val MILESTONES = listOf(1, 3, 7, 14, 30, 60, 90, 180, 365)
 
+    /** How far the run is from the last milestone passed to the next one, and that next one in days; null past the last. */
+    fun milestoneProgress(q: Quit, now: Long): Pair<Float, Int>? {
+        val days = cleanMillis(q, now).toDouble() / DAY_MS
+        val next = MILESTONES.firstOrNull { it > days } ?: return null
+        val prev = MILESTONES.lastOrNull { it <= days } ?: 0
+        return ((days - prev) / (next - prev)).toFloat() to next
+    }
+
     fun nextMilestoneAt(q: Quit, now: Long): Long? = MILESTONES.map { q.startMillis + it * DAY_MS }.firstOrNull { it > now }
 
     /** The milestone (in days) reached within the last day, if any; older ones are stale (the alarm came late or the run reset). */

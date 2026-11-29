@@ -1,4 +1,4 @@
-package com.hos.app.feature.budget
+package com.hos.app.feature.money
 
 import com.hos.app.ui.appIcon
 import androidx.compose.foundation.Canvas
@@ -36,6 +36,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +61,6 @@ import com.hos.app.HosApplication
 import com.hos.app.Routes
 import com.hos.app.core.database.Budget
 import com.hos.app.core.database.BudgetType
-import com.hos.app.core.database.Debt
 import com.hos.app.core.database.TxnRow
 import com.hos.app.core.database.TxnType
 import com.hos.app.core.database.WalletBalance
@@ -83,8 +83,6 @@ import com.hos.app.ui.HosIcons
 import com.hos.app.ui.IconAction
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import com.hos.app.ui.PillButton
-import com.hos.app.ui.PillStyle
 import com.hos.app.ui.ProgressBar
 import com.hos.app.ui.ScreenHeader
 import com.hos.app.ui.SectionTitle
@@ -117,7 +115,7 @@ import kotlinx.coroutines.launch
 data class BudgetProgress(val budget: Budget, val cycle: Cycle?, val total: Long, val safePerDay: Long, val limit: Long = budget.targetMinor)
 
 @Immutable
-data class BudgetUiState(
+data class MoneyUiState(
     val isLoaded: Boolean = false,
     val settings: AppSettings = AppSettings(),
     val month: LocalDate = LocalDate.now().withDayOfMonth(1),
@@ -224,7 +222,7 @@ private fun budgetStats(month: LocalDate, startDay: Int, today: Long, records: L
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class BudgetViewModel(val app: HosApplication) : ViewModel() {
+class MoneyViewModel(val app: HosApplication) : ViewModel() {
     val today = Dates.today()
     val month = MutableStateFlow(LocalDate.now().withDayOfMonth(1))
     val day = MutableStateFlow<Long?>(today)
@@ -252,8 +250,8 @@ class BudgetViewModel(val app: HosApplication) : ViewModel() {
         combine(app.prefs.settings, month, day, ::Triple),
         dao.observeWalletBalances(), periodData, observeBudgetProgress(app, today),
     ) { (s, m, d), wallets, (recs, byDay, stats), budgets ->
-        BudgetUiState(true, s, m, d, wallets.filter { !it.wallet.isArchived }, recs, budgets, stats, byDay)
-    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BudgetUiState())
+        MoneyUiState(true, s, m, d, wallets.filter { !it.wallet.isArchived }, recs, budgets, stats, byDay)
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MoneyUiState())
 
     /** Last-90-day patterns: independent of the shown month, so re-run only when the data behind them changes. */
     @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -284,18 +282,17 @@ class BudgetViewModel(val app: HosApplication) : ViewModel() {
 }
 
 @Composable
-fun BudgetScreen(app: HosApplication, nav: NavController) {
-    val vm: BudgetViewModel = viewModel { BudgetViewModel(app) }
+fun MoneyScreen(app: HosApplication, nav: NavController) {
+    val vm: MoneyViewModel = viewModel { MoneyViewModel(app) }
     val s by vm.state.collectAsStateWithLifecycle()
     val c = HosTheme.colors
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     var selected by remember { mutableStateOf(setOf<Long>()) }
     var query by remember { mutableStateOf("") }
-    var typeFilter by remember { mutableStateOf<Int?>(null) }
+    var typeFilter by rememberSaveable { mutableStateOf<Int?>(null) }
     var searching by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val debts by remember { app.database.moneyDao().observeDebts() }.collectAsStateWithLifecycle(emptyList())
-    var debt by remember { mutableStateOf<Debt?>(null) }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         if (selected.isNotEmpty()) {
@@ -303,17 +300,18 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
                 IconAction(HosIcons.Trash, "Delete selected", { confirmDelete = true }, tint = c.terra)
             }
         } else {
-            ScreenHeader("Budget") {
-                IconAction(HosIcons.Search, "Search") { searching = !searching; if (!searching) query = "" }
+            ScreenHeader("Money") {
+                IconAction(HosIcons.Wallet, "Wallets") { nav.navigate(Routes.WALLETS) }
+                if (tab == 0) IconAction(HosIcons.Search, "Search") { searching = !searching; if (!searching) query = "" }
                 if (tab == 2) ShareReportAction(s, vm)
-                if (tab == 3) IconAction(HosIcons.Plus, "New debt") { debt = Debt(person = "", amountMinor = 0, iOwe = false) }
-                else if (tab != 1) IconAction(HosIcons.Plus, "New record") { nav.navigate(Routes.txn()) }
+                if (tab == 3) IconAction(HosIcons.Plus, "New debt") { nav.navigate(Routes.debtEdit()) }
+                else if (tab == 1) IconAction(HosIcons.Plus, "New budget") { nav.navigate(Routes.budgetEdit()) }
+                else IconAction(HosIcons.Plus, "New record") { nav.navigate(Routes.txn()) }
                 Box {
                     var menu by remember { mutableStateOf(false) }
                     IconAction(HosIcons.More, "More") { menu = true }
                     DropdownMenu(menu, { menu = false }, containerColor = c.card) {
                         listOf(
-                            Triple(HosIcons.Wallet, "Wallets", Routes.WALLETS),
                             Triple(HosIcons.Grid, "Categories", Routes.CATEGORIES),
                             Triple(HosIcons.Repeat, "Subscriptions & bills", Routes.RECURRING),
                         ).forEach { (icon, label, route) ->
@@ -341,11 +339,10 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
                     onSelect = { id -> selected = if (id in selected) selected - id else selected + id })
                 1 -> budgetsTab(s, nav)
                 2 -> statsTab(s, vm)
-                else -> debtsTab(debts, s.settings, vm.today) { debt = it }
+                else -> debtsTab(debts, s.settings, vm.today) { nav.navigate(Routes.debtEdit(it.id)) }
             }
         }
     }
-    debt?.let { DebtDialog(app, it, s.wallets) { debt = null } }
     if (confirmDelete) {
         ConfirmDialog("Delete ${selected.size} records?", "Wallet balances will update.", "Delete", {
             vm.delete(selected.toList()); selected = emptySet()
@@ -470,7 +467,7 @@ private fun RecordRow(row: TxnRow, settings: AppSettings, modifier: Modifier, se
 }
 
 private fun LazyListScope.recordsTab(
-    s: BudgetUiState, vm: BudgetViewModel, nav: NavController, query: String, typeFilter: Int?, searching: Boolean, selected: Set<Long>,
+    s: MoneyUiState, vm: MoneyViewModel, nav: NavController, query: String, typeFilter: Int?, searching: Boolean, selected: Set<Long>,
     onQuery: (String) -> Unit, onType: (Int?) -> Unit, onSelect: (Long) -> Unit,
 ) {
     item(key = "wallets") {
@@ -616,10 +613,8 @@ private fun Summary(label: String, value: String, color: Color, modifier: Modifi
     }
 }
 
-private fun LazyListScope.budgetsTab(s: BudgetUiState, nav: NavController) {
-    item(key = "add") {
-        PillButton("New budget", { nav.navigate(Routes.budgetEdit()) }, Modifier.padding(vertical = 10.dp), PillStyle.TONAL, HosIcons.Plus)
-    }
+private fun LazyListScope.budgetsTab(s: MoneyUiState, nav: NavController) {
+    item(key = "top") { Spacer(Modifier.height(8.dp)) }
     val active = s.budgets.filter { !it.budget.isArchived }
     if (active.isEmpty()) {
         item(key = "empty") { EmptyState("savings", "No budgets yet", "Set a monthly limit for food, or save toward a trip.") }
@@ -681,7 +676,7 @@ private fun insightText(i: Insight, settings: AppSettings): Triple<String, Color
 
 /** Top-bar share for the Stats tab: renders this period's report as an image and opens the share sheet. */
 @Composable
-private fun ShareReportAction(s: BudgetUiState, vm: BudgetViewModel) {
+private fun ShareReportAction(s: MoneyUiState, vm: MoneyViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -702,7 +697,7 @@ private fun ShareReportAction(s: BudgetUiState, vm: BudgetViewModel) {
     }
 }
 
-private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
+private fun LazyListScope.statsTab(s: MoneyUiState, vm: MoneyViewModel) {
     item(key = "month") { MonthSwitcher(s.month, s.startDay, vm::shiftMonth) }
     val insights = s.stats.insights
     if (insights.isNotEmpty()) item(key = "insights") {

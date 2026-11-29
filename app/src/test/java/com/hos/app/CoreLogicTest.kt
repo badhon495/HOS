@@ -22,7 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import com.hos.app.feature.budget.defaultDay
+import com.hos.app.feature.money.defaultDay
 import com.hos.app.core.money.MoneyPeriod
 import com.hos.app.core.money.Insight
 import com.hos.app.core.money.Insights
@@ -170,6 +170,8 @@ class CoreLogicTest {
         assertEquals(7, com.hos.app.core.habits.QuitMath.reachedMilestone(q, now))
         assertEquals(q.startMillis + 14 * day, com.hos.app.core.habits.QuitMath.nextMilestoneAt(q, now))
         assertEquals("1 week", com.hos.app.core.habits.QuitMath.milestoneLabel(7))
+        assertEquals(0.5f to 14, com.hos.app.core.habits.QuitMath.milestoneProgress(q.copy(startMillis = now - 21 * day / 2), now))
+        assertNull(com.hos.app.core.habits.QuitMath.milestoneProgress(q.copy(startMillis = now - 400 * day), now))
         assertNull(com.hos.app.core.habits.QuitMath.reachedMilestone(q, now + 2 * day)) // stale, between milestones
         // Tracking since 1 Feb, one slip on 20 Feb: 28 days in Feb, minus the slip day.
         val began = com.hos.app.core.time.Dates.millis(LocalDate.of(2026, 2, 1).toEpochDay(), 8 * 60)

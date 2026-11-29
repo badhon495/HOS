@@ -1,4 +1,4 @@
-package com.hos.app.feature.budget
+package com.hos.app.feature.money
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement

@@ -41,9 +41,9 @@ import com.hos.app.core.habits.observeStats
 import com.hos.app.core.money.MoneySummary
 import com.hos.app.core.money.ReviewMath
 import com.hos.app.core.time.Dates
-import com.hos.app.feature.budget.BudgetCard
-import com.hos.app.feature.budget.BudgetProgress
-import com.hos.app.feature.budget.observeBudgetProgress
+import com.hos.app.feature.money.BudgetCard
+import com.hos.app.feature.money.BudgetProgress
+import com.hos.app.feature.money.observeBudgetProgress
 import com.hos.app.ui.HosCard
 import com.hos.app.ui.IconAction
 import com.hos.app.ui.HosIcons

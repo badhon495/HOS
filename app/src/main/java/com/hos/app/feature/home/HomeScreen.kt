@@ -251,12 +251,12 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                     androidx.compose.runtime.key("forecast") { ForecastCard(app, s.settings, s.totalMinor, vm.today, Modifier.padding(top = 16.dp)) }
                 }
                 HomeCard.FAVORITES -> {
-                    androidx.compose.runtime.key("favorites") { com.hos.app.feature.budget.FavoritesRow(app, s.settings, Modifier.padding(top = 16.dp)) }
+                    androidx.compose.runtime.key("favorites") { com.hos.app.feature.money.FavoritesRow(app, s.settings, Modifier.padding(top = 16.dp)) }
                 }
                 HomeCard.RECENT -> {
                     if (s.recent.isNotEmpty()) {
                         androidx.compose.runtime.key("recentTitle") {
-                            SectionTitle("Recent transactions", Modifier.padding(top = 6.dp), action = "See all", onAction = { nav.navigate(Routes.BUDGET) { launchSingleTop = true } })
+                            SectionTitle("Recent transactions", Modifier.padding(top = 6.dp), action = "See all", onAction = { nav.navigate(Routes.MONEY) { launchSingleTop = true } })
                         }
                         androidx.compose.runtime.key("recent") {
                             Group {

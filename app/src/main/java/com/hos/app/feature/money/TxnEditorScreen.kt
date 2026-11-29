@@ -1,4 +1,4 @@
-package com.hos.app.feature.budget
+package com.hos.app.feature.money
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
