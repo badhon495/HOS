@@ -22,6 +22,12 @@ class MoneyRepository(
 
     suspend fun deleteTxns(ids: List<Long>) = dao.deleteTxns(ids)
 
+    /** Records [f] now; returns the new record's id (for Undo). */
+    suspend fun addFavorite(f: Favorite, now: Long = System.currentTimeMillis()): Long = saveTxn(
+        Txn(type = f.type, amountMinor = f.amountMinor, walletId = f.walletId, toWalletId = f.toWalletId,
+            categoryId = f.categoryId, title = f.title, tags = f.tags, epochMillis = now),
+    )
+
     suspend fun saveRecurring(r: RecurringTxn) {
         val id = dao.upsertRecurring(r)
         Reminders.scheduleBill(context, r.copy(id = if (r.id == 0L) id else r.id))
@@ -92,17 +98,19 @@ class MoneyRepository(
         for (b in dao.activeBudgets()) {
             if (b.type != BudgetType.EXPENSE || b.targetMinor <= 0) continue
             val cycle = BudgetMath.cycle(b, today) ?: continue
-            val spent = BudgetMath.total(b, dao.between(Dates.startOfDay(cycle.startDay), Dates.startOfDay(cycle.endDayExclusive)))
+            val rows = dao.between(Dates.startOfDay(BudgetMath.loadFrom(b, cycle)), Dates.startOfDay(cycle.endDayExclusive))
+            val spent = BudgetMath.cycleTotal(b, cycle, rows)
+            val limit = BudgetMath.limit(b, cycle, rows)
             val level = when {
-                spent >= b.targetMinor -> 2
-                b.alertPercent in 1..99 && spent * 100 >= b.targetMinor * b.alertPercent -> 1
+                spent >= limit -> 2
+                b.alertPercent in 1..99 && spent * 100 >= limit * b.alertPercent -> 1
                 else -> 0
             }
             val sent = if (b.lastAlertCycleStart == cycle.startDay) b.lastAlertLevel else 0
             if (level > sent) {
                 if (s.budgetAlerts) {
-                    val left = Money.format(b.targetMinor - spent, s.currencySymbol, s.symbolAfter)
-                    val (title, text) = if (level == 2) "${b.name}: over budget" to "Spent ${Money.format(spent, s.currencySymbol, s.symbolAfter)} of ${Money.format(b.targetMinor, s.currencySymbol, s.symbolAfter)}"
+                    val left = Money.format(limit - spent, s.currencySymbol, s.symbolAfter)
+                    val (title, text) = if (level == 2) "${b.name}: over budget" to "Spent ${Money.format(spent, s.currencySymbol, s.symbolAfter)} of ${Money.format(limit, s.currencySymbol, s.symbolAfter)}"
                     else "${b.name}: ${b.alertPercent}% used" to "$left left this cycle"
                     Reminders.showBudget(context, b.id, title, text)
                 }
@@ -115,7 +123,7 @@ class MoneyRepository(
     }
 }
 
-class HabitRepository(private val context: Context, val dao: HabitDao) {
+class HabitRepository(private val context: Context, val dao: HabitDao, private val moneyDao: MoneyDao) {
 
     suspend fun saveHabit(h: Habit): Long {
         val id = dao.upsertHabit(h)
@@ -144,16 +152,44 @@ class HabitRepository(private val context: Context, val dao: HabitDao) {
         } else {
             dao.upsertEntry(HabitEntry(habitId, day, EntryValue.YES_MANUAL, e?.notes ?: ""))
         }
+        syncReward(habitId, day)
     }
 
     suspend fun markDone(habitId: Long, day: Long) {
         val e = dao.entry(habitId, day)
         dao.upsertEntry(HabitEntry(habitId, day, EntryValue.YES_MANUAL, e?.notes ?: ""))
+        syncReward(habitId, day)
     }
 
     suspend fun setEntry(habitId: Long, day: Long, value: Int, notes: String) {
         if (value == EntryValue.UNKNOWN && notes.isBlank()) dao.deleteEntry(habitId, day)
         else dao.upsertEntry(HabitEntry(habitId, day, value, notes))
+        syncReward(habitId, day)
+    }
+
+    /**
+     * Savings reward: one transfer per done day, removed again if the day is un-done.
+     * Skipped when a reward wallet is gone or archived, so a check-in never fails over money.
+     */
+    suspend fun syncReward(habitId: Long, day: Long) {
+        val h = dao.habit(habitId) ?: return
+        val from = Dates.startOfDay(day)
+        val existing = moneyDao.rewardTxns(habitId, from, Dates.startOfDay(day + 1))
+        val amount = h.rewardMinor
+        val src = h.rewardFromWalletId
+        val dst = h.rewardToWalletId
+        val wanted = amount != null && amount > 0 && src != null && dst != null && src != dst &&
+            HabitMath.isDoneValue(h, dao.entry(habitId, day)?.value)
+        when {
+            wanted && existing.isEmpty() -> {
+                if (moneyDao.activeWalletCount(src!!) == 0 || moneyDao.activeWalletCount(dst!!) == 0) return
+                moneyDao.upsertTxn(
+                    Txn(type = TxnType.TRANSFER, amountMinor = amount!!, walletId = src, toWalletId = dst, title = "${h.name} reward",
+                        tags = "habit", epochMillis = from + 12 * 3_600_000L, rewardHabitId = habitId),
+                )
+            }
+            !wanted && existing.isNotEmpty() -> moneyDao.deleteTxns(existing)
+        }
     }
 
     suspend fun isDoneToday(h: Habit, today: Long): Boolean =

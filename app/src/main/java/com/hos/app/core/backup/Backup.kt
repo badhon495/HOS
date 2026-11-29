@@ -8,6 +8,7 @@ import com.hos.app.core.database.Budget
 import com.hos.app.core.database.Category
 import com.hos.app.core.database.Debt
 import com.hos.app.core.database.EntryValue
+import com.hos.app.core.database.Favorite
 import com.hos.app.core.database.Habit
 import com.hos.app.core.database.HabitEntry
 import com.hos.app.core.database.LifeGoal
@@ -25,8 +26,9 @@ import java.util.zip.ZipOutputStream
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-// 2: wallet kind/savings goal, debts, task focus minutes. Older files decode with defaults.
-const val BACKUP_VERSION = 2
+// 2: wallet kind/savings goal, debts, task focus minutes. 3: favourites, splits, habit rewards, rollover.
+// Older files decode with defaults.
+const val BACKUP_VERSION = 3
 
 @Serializable
 data class BackupFile(
@@ -44,6 +46,7 @@ data class BackupFile(
     val lists: List<TaskList>,
     val tasks: List<Task>,
     val debts: List<Debt> = emptyList(),
+    val favorites: List<Favorite> = emptyList(),
 )
 
 class BackupRepository(private val context: Context, private val db: AppDatabase) {
@@ -56,6 +59,7 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
             wallets = dao.wallets(), categories = dao.categories(), txns = dao.txns(),
             recurring = dao.recurring(), budgets = dao.budgets(), goals = dao.goals(),
             habits = dao.habits(), entries = dao.entries(), lists = dao.lists(), tasks = dao.tasks(), debts = dao.debts(),
+            favorites = dao.favorites(),
         )
     }
 
@@ -70,17 +74,19 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         return b
     }
 
-    suspend fun exportTo(uri: Uri) {
-        val text = encode(snapshot())
-        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) }
+    /** With a [password], the file is encrypted (see [BackupCrypto]). */
+    suspend fun exportTo(uri: Uri, password: CharArray? = null) {
+        val bytes = encode(snapshot()).toByteArray().let { if (password == null) it else BackupCrypto.encrypt(it, password) }
+        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
             ?: error("Could not open file")
     }
 
-    suspend fun readFrom(uri: Uri): BackupFile {
-        val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
-            ?: error("Could not open file")
-        return decode(text)
-    }
+    fun readBytes(uri: Uri): ByteArray =
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Could not open file")
+
+    /** Encrypted files need [password]; throws [BackupCrypto.WrongPassword] when it doesn't match. */
+    fun decodeBytes(bytes: ByteArray, password: CharArray? = null): BackupFile =
+        decode((if (BackupCrypto.isEncrypted(bytes)) BackupCrypto.decrypt(bytes, requireNotNull(password)) else bytes).decodeToString())
 
     /** Replaces all data atomically: on any failure nothing changes. */
     suspend fun restore(b: BackupFile) = db.withTransaction {
@@ -91,12 +97,13 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         dao.insertHabits(b.habits); dao.insertEntries(b.entries); dao.insertLists(b.lists)
         // Parents before subtasks (snapshot orders them so).
         dao.insertTasks(b.tasks.sortedBy { it.parentId != null })
+        dao.insertFavorites(b.favorites)
     }
 
     suspend fun wipe() = db.withTransaction { clearAll() }
 
     private suspend fun clearAll() {
-        dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
+        dao.clearFavorites(); dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
         dao.clearBudgets(); dao.clearRecurring(); dao.clearTxns(); dao.clearCategories(); dao.clearWallets(); dao.clearDebts()
     }
 

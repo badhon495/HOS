@@ -68,6 +68,9 @@ import com.hos.app.core.database.totalOf
 import com.hos.app.core.datastore.AppSettings
 import com.hos.app.core.money.BudgetMath
 import com.hos.app.core.money.Cycle
+import com.hos.app.core.money.MoneyPeriod
+import com.hos.app.core.money.Insight
+import com.hos.app.core.money.Insights
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.ConfirmDialog
 import com.hos.app.ui.IconBadge
@@ -98,11 +101,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @Immutable
-data class BudgetProgress(val budget: Budget, val cycle: Cycle?, val total: Long, val safePerDay: Long)
+data class BudgetProgress(val budget: Budget, val cycle: Cycle?, val total: Long, val safePerDay: Long, val limit: Long = budget.targetMinor)
 
 @Immutable
 data class BudgetUiState(
@@ -115,14 +120,19 @@ data class BudgetUiState(
     val records: List<TxnRow> = emptyList(),
     val budgets: List<BudgetProgress> = emptyList(),
     val sixMonths: List<TxnRow> = emptyList(),
-)
-
-/** Current month opens on today, past months on their last day, future months on day 1. */
-fun defaultDay(month: LocalDate, today: Long): Long {
-    val first = month.toEpochDay()
-    val last = month.plusMonths(1).toEpochDay() - 1
-    return today.coerceIn(first, last)
+) {
+    val startDay: Int get() = settings.monthStartDay
+    val periodStart: Long get() = MoneyPeriod.start(month, startDay)
+    val periodEnd: Long get() = MoneyPeriod.end(month, startDay)
 }
+
+/** "November 2026", or "25 Nov – 24 Dec" when money months start on payday. */
+fun periodLabel(month: LocalDate, startDay: Int): String =
+    if (startDay <= 1) Dates.month(month.toEpochDay())
+    else "${Dates.shortDate(MoneyPeriod.start(month, startDay))} – ${Dates.shortDate(MoneyPeriod.end(month, startDay) - 1)}"
+
+/** Current period opens on today, past periods on their last day, future ones on their first. */
+fun defaultDay(start: Long, endExclusive: Long, today: Long): Long = today.coerceIn(start, endExclusive - 1)
 
 fun cycleMillis(c: Cycle) = Dates.startOfDay(c.startDay) to Dates.startOfDay(c.endDayExclusive)
 
@@ -136,11 +146,13 @@ fun observeBudgetProgress(app: HosApplication, today: Long): Flow<List<BudgetPro
             val cycle = BudgetMath.cycle(b, today) ?: BudgetMath.cycle(b, b.startEpochDay)
             if (cycle == null) flowOf(BudgetProgress(b, null, 0, 0))
             else {
-                val (from, to) = cycleMillis(cycle)
+                val from = Dates.startOfDay(BudgetMath.loadFrom(b, cycle))
+                val to = Dates.startOfDay(cycle.endDayExclusive)
                 kotlinx.coroutines.flow.flow {
                     dao.observeBetween(from, to).collect { rows ->
-                        val total = BudgetMath.total(b, rows)
-                        emit(BudgetProgress(b, cycle, total, BudgetMath.safePerDay(b.targetMinor, total, cycle, today)))
+                        val total = BudgetMath.cycleTotal(b, cycle, rows)
+                        val limit = BudgetMath.limit(b, cycle, rows)
+                        emit(BudgetProgress(b, cycle, total, BudgetMath.safePerDay(limit, total, cycle, today), limit))
                     }
                 }
             }
@@ -149,17 +161,26 @@ fun observeBudgetProgress(app: HosApplication, today: Long): Flow<List<BudgetPro
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class BudgetViewModel(private val app: HosApplication) : ViewModel() {
+class BudgetViewModel(val app: HosApplication) : ViewModel() {
     val today = Dates.today()
     val month = MutableStateFlow(LocalDate.now().withDayOfMonth(1))
     val day = MutableStateFlow<Long?>(today)
     private val dao = app.database.moneyDao()
+    private val startDay = app.prefs.settings.map { it.monthStartDay }.distinctUntilChanged()
+    private var currentStartDay = 1
 
-    private val records = month.flatMapLatest { m ->
-        dao.observeBetween(Dates.startOfDay(m.toEpochDay()), Dates.startOfDay(m.plusMonths(1).toEpochDay()))
+    init {
+        // Open on the period containing today; re-anchor when the start day changes in Settings.
+        viewModelScope.launch {
+            startDay.collect { sd -> currentStartDay = sd; month.value = MoneyPeriod.monthOf(today, sd); day.value = today }
+        }
     }
-    private val six = month.flatMapLatest { m ->
-        dao.observeBetween(Dates.startOfDay(m.minusMonths(5).toEpochDay()), Dates.startOfDay(m.plusMonths(1).toEpochDay()))
+
+    private val records = combine(month, startDay, ::Pair).flatMapLatest { (m, sd) ->
+        dao.observeBetween(Dates.startOfDay(MoneyPeriod.start(m, sd)), Dates.startOfDay(MoneyPeriod.end(m, sd)))
+    }
+    private val six = combine(month, startDay, ::Pair).flatMapLatest { (m, sd) ->
+        dao.observeBetween(Dates.startOfDay(MoneyPeriod.start(m.minusMonths(5), sd)), Dates.startOfDay(MoneyPeriod.end(m, sd)))
     }
 
     val state = combine(
@@ -172,7 +193,7 @@ class BudgetViewModel(private val app: HosApplication) : ViewModel() {
     fun shiftMonth(by: Long) {
         val m = month.value.plusMonths(by)
         month.value = m
-        day.value = defaultDay(m, today)
+        day.value = defaultDay(MoneyPeriod.start(m, currentStartDay), MoneyPeriod.end(m, currentStartDay), today)
     }
     fun selectDay(d: Long?) { day.value = d }
     fun delete(ids: List<Long>) = app.applicationScope.launch { app.money.deleteTxns(ids) }
@@ -236,11 +257,11 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
 }
 
 @Composable
-private fun MonthSwitcher(month: LocalDate, onShift: (Long) -> Unit) {
+private fun MonthSwitcher(month: LocalDate, startDay: Int, onShift: (Long) -> Unit) {
     val c = HosTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         IconAction(HosIcons.ChevronLeft, "Previous month", { onShift(-1) })
-        Text(Dates.month(month.toEpochDay()), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text(periodLabel(month, startDay), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         IconAction(HosIcons.ChevronRight, "Next month", { onShift(1) })
     }
 }
@@ -270,12 +291,11 @@ private fun WalletTile(w: WalletBalance, settings: AppSettings) {
 }
 
 @Composable
-private fun DayStrip(month: LocalDate, selected: Long?, today: Long, withRecords: Set<Long>, onSelect: (Long?) -> Unit) {
+private fun DayStrip(first: Long, endExclusive: Long, selected: Long?, today: Long, withRecords: Set<Long>, onSelect: (Long?) -> Unit) {
     val c = HosTheme.colors
-    val first = month.toEpochDay()
-    val days = (first until month.plusMonths(1).toEpochDay()).toList()
+    val days = (first until endExclusive).toList()
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
-    androidx.compose.runtime.LaunchedEffect(month, selected) {
+    androidx.compose.runtime.LaunchedEffect(first, selected) {
         // Index 0 is the "All" tile, so day d sits at d - first + 1; keep two tiles of context on the left.
         state.scrollToItem(if (selected == null) 0 else (selected - first - 1).toInt().coerceAtLeast(0))
     }
@@ -378,6 +398,7 @@ private fun LazyListScope.recordsTab(
             }
         }
     }
+    item(key = "favorites") { FavoritesRow(vm.app, s.settings, Modifier.padding(top = 10.dp)) }
     item(key = "summary") {
         val c = HosTheme.colors
         fun List<TxnRow>.sumOf(type: Int) = filter { it.txn.type == type }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
@@ -387,10 +408,10 @@ private fun LazyListScope.recordsTab(
         HosCard(Modifier.padding(top = 12.dp), padding = 0.dp) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
                 IconAction(HosIcons.ChevronLeft, "Previous month", { vm.shiftMonth(-1) })
-                Text(Dates.month(s.month.toEpochDay()), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(periodLabel(s.month, s.startDay), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 IconAction(HosIcons.ChevronRight, "Next month", { vm.shiftMonth(1) })
             }
-            DayStrip(s.month, s.day, vm.today, s.records.mapTo(HashSet()) { Dates.dayOf(it.txn.epochMillis) }, vm::selectDay)
+            DayStrip(s.periodStart, s.periodEnd, s.day, vm.today, s.records.mapTo(HashSet()) { Dates.dayOf(it.txn.epochMillis) }, vm::selectDay)
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)) {
                 Row(Modifier.fillMaxWidth()) {
                     Summary("Income", s.settings.money(inc), c.sage, Modifier.weight(1f))
@@ -409,7 +430,7 @@ private fun LazyListScope.recordsTab(
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "This month: spent ${s.settings.money(s.records.sumOf(TxnType.EXPENSE))} · earned ${s.settings.money(s.records.sumOf(TxnType.INCOME))}",
+                            (if (s.startDay > 1) "This period" else "This month") + ": spent ${s.settings.money(s.records.sumOf(TxnType.EXPENSE))} · earned ${s.settings.money(s.records.sumOf(TxnType.INCOME))}",
                             fontSize = 12.sp, color = c.faint, modifier = Modifier.weight(1f),
                         )
                         Text(
@@ -514,8 +535,8 @@ fun BudgetCard(p: BudgetProgress, settings: AppSettings, modifier: Modifier = Mo
     val c = HosTheme.colors
     val b = p.budget
     val saving = b.type == BudgetType.SAVING
-    val frac = if (b.targetMinor > 0) p.total.toFloat() / b.targetMinor else 0f
-    val over = !saving && frac > 1f
+    val frac = if (p.limit > 0) p.total.toFloat() / p.limit else if (p.total > 0) 2f else 0f
+    val over = !saving && p.total > p.limit
     HosCard(modifier, onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconBadge(if (saving) "savings" else "receipt", if (saving) c.sage else c.terra, 36.dp)
@@ -529,15 +550,59 @@ fun BudgetCard(p: BudgetProgress, settings: AppSettings, modifier: Modifier = Mo
         Spacer(Modifier.height(10.dp))
         ProgressBar(frac, color = if (over) c.terra else if (saving) c.sage else c.sageMid)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text("${settings.money(p.total)} of ${settings.money(b.targetMinor)}", fontSize = 12.sp, color = c.dim, modifier = Modifier.weight(1f))
+            Text("${settings.money(p.total)} of ${settings.money(p.limit)}" + if (p.limit != b.targetMinor) " (rolled over)" else "", fontSize = 12.sp, color = c.dim, modifier = Modifier.weight(1f))
             if (!saving && p.cycle != null && !over) Text("${settings.money(p.safePerDay)}/day left", fontSize = 12.sp, color = c.sage)
-            if (over) Text("Over by ${settings.money(p.total - b.targetMinor)}", fontSize = 12.sp, color = c.terra)
+            if (over) Text("Over by ${settings.money(p.total - p.limit)}", fontSize = 12.sp, color = c.terra)
         }
     }
 }
 
+@Composable
+private fun insightText(i: Insight, settings: AppSettings): Triple<String, Color, String> {
+    val c = HosTheme.colors
+    return when (i) {
+        is Insight.TodayHigh -> Triple("streak", c.terra, "Today ${settings.money(i.today)} — you usually spend ${settings.money(i.usual)} a day.")
+        is Insight.TotalChange -> Triple(
+            "growth", if (i.percent > 0) c.terra else c.sage,
+            "Spending is ${kotlin.math.abs(i.percent)}% ${if (i.percent > 0) "higher" else "lower"} than at this point last period (${settings.money(i.now)} vs ${settings.money(i.before)}).",
+        )
+        is Insight.CategoryChange -> Triple(
+            "receipt", if (i.percent > 0) c.terra else c.sage,
+            "${i.category} is ${kotlin.math.abs(i.percent)}% ${if (i.percent > 0) "higher" else "lower"} than last period (${settings.money(i.now)} vs ${settings.money(i.before)}).",
+        )
+        is Insight.Biggest -> Triple("coins", c.dim, "Biggest expense: ${i.title}, ${settings.money(i.amount)}.")
+    }
+}
+
 private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
-    item(key = "month") { MonthSwitcher(s.month, vm::shiftMonth) }
+    item(key = "month") { MonthSwitcher(s.month, s.startDay, vm::shiftMonth) }
+    val insights = run {
+        val curEnd = minOf(s.periodEnd, vm.today + 1)
+        val prevStart = MoneyPeriod.start(s.month.minusMonths(1), s.startDay)
+        val prevEnd = minOf(prevStart + (curEnd - s.periodStart), s.periodStart)
+        fun inDays(from: Long, to: Long) = s.sixMonths.filter { Dates.dayOf(it.txn.epochMillis) in from until to }
+        val isCurrent = vm.today in s.periodStart until s.periodEnd
+        val spentOn = { rows: List<TxnRow> -> rows.filter { it.txn.type == TxnType.EXPENSE }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() } }
+        Insights.compute(
+            inDays(s.periodStart, curEnd), inDays(prevStart, prevEnd),
+            todaySpent = if (isCurrent) spentOn(inDays(vm.today, vm.today + 1)) else null,
+            usualDaily = if (isCurrent) spentOn(inDays(vm.today - 30, vm.today)) / 30 else null,
+        )
+    }
+    if (insights.isNotEmpty()) item(key = "insights") {
+        val c = HosTheme.colors
+        HosCard(Modifier.padding(bottom = 12.dp)) {
+            Text("Insights", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            insights.forEach { i ->
+                val (icon, color, text) = insightText(i, s.settings)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                    IconBadge(icon, color, size = 30.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(text, fontSize = 13.sp, color = c.dim)
+                }
+            }
+        }
+    }
     val expenses = s.records.filter { it.txn.type == TxnType.EXPENSE }
     val byCat = expenses.groupBy { it.txn.categoryId }.map { (_, rows) ->
         Triple(rows.first().catName ?: "Uncategorised", rows.first().catEmoji ?: "other", rows.first().catColor ?: 10) to
@@ -561,8 +626,8 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
         }
     }
     item(key = "daily") {
-        val days = s.month.lengthOfMonth()
-        val start = s.month.toEpochDay()
+        val days = (s.periodEnd - s.periodStart).toInt()
+        val start = s.periodStart
         val perDay = LongArray(days)
         expenses.forEach { val d = (Dates.dayOf(it.txn.epochMillis) - start).toInt(); if (d in 0 until days) perDay[d] += (it.txn.amountMinor * it.walletRate).roundToLong() }
         HosCard(Modifier.padding(top = 12.dp)) {
@@ -574,7 +639,7 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
     item(key = "six") {
         val months = (5 downTo 0).map { s.month.minusMonths(it.toLong()) }
         val data = months.map { m ->
-            val from = Dates.startOfDay(m.toEpochDay()); val to = Dates.startOfDay(m.plusMonths(1).toEpochDay())
+            val from = Dates.startOfDay(MoneyPeriod.start(m, s.startDay)); val to = Dates.startOfDay(MoneyPeriod.end(m, s.startDay))
             val rows = s.sixMonths.filter { it.txn.epochMillis in from until to }
             val inc = rows.filter { it.txn.type == TxnType.INCOME }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
             val exp = rows.filter { it.txn.type == TxnType.EXPENSE }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }

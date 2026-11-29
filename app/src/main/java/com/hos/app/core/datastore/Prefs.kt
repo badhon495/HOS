@@ -44,6 +44,10 @@ data class AppSettings(
     /** Running focus timer: task id (0 = none) and start time. */
     val focusTaskId: Long = 0L,
     val focusStartedAt: Long = 0L,
+    /** Day of month money periods start (1 = calendar months; e.g. 25 for payday). */
+    val monthStartDay: Int = 1,
+    /** Suggest records from bank / mobile-money SMS. */
+    val smsSuggest: Boolean = false,
 )
 
 private val Context.dataStore by preferencesDataStore("settings")
@@ -73,6 +77,8 @@ object Keys {
     val weeklyReview = booleanPreferencesKey("weekly_review")
     val focusTaskId = longPreferencesKey("focus_task_id")
     val focusStartedAt = longPreferencesKey("focus_started_at")
+    val monthStartDay = intPreferencesKey("month_start_day")
+    val smsSuggest = booleanPreferencesKey("sms_suggest")
 }
 
 class PrefsRepository(private val context: Context) {
@@ -104,6 +110,8 @@ class PrefsRepository(private val context: Context) {
             weeklyReview = p[Keys.weeklyReview] ?: d.weeklyReview,
             focusTaskId = p[Keys.focusTaskId] ?: d.focusTaskId,
             focusStartedAt = p[Keys.focusStartedAt] ?: d.focusStartedAt,
+            monthStartDay = p[Keys.monthStartDay] ?: d.monthStartDay,
+            smsSuggest = p[Keys.smsSuggest] ?: d.smsSuggest,
         )
     }.distinctUntilChanged()
 

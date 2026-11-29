@@ -109,6 +109,16 @@ interface MoneyDao {
     @Upsert suspend fun upsertDebt(d: Debt): Long
     @Delete suspend fun deleteDebt(d: Debt)
 
+    // Favourites
+    @Query("SELECT * FROM favorite ORDER BY sortOrder, id") fun observeFavorites(): Flow<List<Favorite>>
+    @Upsert suspend fun upsertFavorite(f: Favorite): Long
+    @Delete suspend fun deleteFavorite(f: Favorite)
+
+    // Habit rewards
+    @Query("SELECT id FROM txn WHERE rewardHabitId = :habitId AND epochMillis >= :from AND epochMillis < :to")
+    suspend fun rewardTxns(habitId: Long, from: Long, to: Long): List<Long>
+    @Query("SELECT COUNT(*) FROM wallet WHERE id = :id AND isArchived = 0") suspend fun activeWalletCount(id: Long): Int
+
     // Search
     @Query("$TXN_ROW_SELECT WHERE t.title LIKE '%' || :q || '%' OR t.note LIKE '%' || :q || '%' OR t.tags LIKE '%' || :q || '%' OR c.name LIKE '%' || :q || '%' ORDER BY t.epochMillis DESC LIMIT 30")
     suspend fun searchTxns(q: String): List<TxnRow>
@@ -213,6 +223,9 @@ interface BackupDao {
     @Query("SELECT * FROM goal") suspend fun goals(): List<LifeGoal>
     @Query("SELECT * FROM habit") suspend fun habits(): List<Habit>
     @Query("SELECT * FROM debt") suspend fun debts(): List<Debt>
+    @Query("SELECT * FROM favorite") suspend fun favorites(): List<Favorite>
+    @Insert suspend fun insertFavorites(x: List<Favorite>)
+    @Query("DELETE FROM favorite") suspend fun clearFavorites()
     @Insert suspend fun insertDebts(x: List<Debt>)
     @Query("DELETE FROM debt") suspend fun clearDebts()
     @Query("SELECT * FROM habit_entry") suspend fun entries(): List<HabitEntry>

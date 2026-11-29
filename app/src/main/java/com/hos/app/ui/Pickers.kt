@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,5 +92,40 @@ fun ChoiceDialog(title: String, options: List<String>, selected: Int, onPick: (I
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = c.dim) } },
+    )
+}
+
+/**
+ * Asks for a backup password. With [confirmTwice] the password must be typed twice (when creating one).
+ * Blank is allowed only when [allowBlank] (export without a password).
+ */
+@Composable
+fun PasswordDialog(
+    title: String, text: String, confirm: String, confirmTwice: Boolean, allowBlank: Boolean,
+    onConfirm: (CharArray?) -> Unit, onDismiss: () -> Unit,
+) {
+    val c = HosTheme.colors
+    var pw by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    val mismatch = confirmTwice && pw.isNotEmpty() && again.isNotEmpty() && pw != again
+    val ok = (pw.isEmpty() && allowBlank) || (pw.length >= 4 && (!confirmTwice || pw == again))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = DialogShape,
+        containerColor = c.card,
+        title = { Text(title, color = c.text) },
+        text = {
+            Column {
+                Text(text, color = c.dim)
+                HosTextField(pw, { pw = it }, "Password", password = true)
+                if (confirmTwice) HosTextField(again, { again = it }, "Repeat password", password = true, supporting = if (mismatch) "Passwords don't match" else null)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(pw.takeIf { it.isNotEmpty() }?.toCharArray()); onDismiss() }, enabled = ok) {
+                Text(confirm, color = if (ok) c.sage else c.faint)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = c.dim) } },
     )
 }

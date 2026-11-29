@@ -64,6 +64,9 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
     var denText by remember { mutableStateOf("1") }
     var preset by remember { mutableStateOf(FreqPreset.DAILY) }
     var targetText by remember { mutableStateOf("") }
+    var rewardText by remember { mutableStateOf("") }
+    val wallets by app.database.moneyDao().observeWalletBalances().collectAsStateWithLifecycle(emptyList())
+    val activeWallets = wallets.map { it.wallet }.filter { !it.isArchived }
     var dialog by remember { mutableStateOf<String?>(null) }
     val askNotifications = com.hos.app.ui.rememberNotificationPermissionRequest()
 
@@ -79,6 +82,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                 else -> FreqPreset.CUSTOM
             }
             targetText = if (it.targetValue > 0) trimNumber(it.targetValue) else ""
+            rewardText = it.rewardMinor?.let { m -> com.hos.app.core.money.Money.toInput(m) } ?: ""
         }
         loaded = true
     }
@@ -97,7 +101,10 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
             FreqPreset.CUSTOM -> n.coerceAtMost(d) to d
         }
     }
-    val valid = h.name.isNotBlank() && h.goalId != 0L && (h.kind == HabitKind.YES_NO || (targetText.toDoubleOrNull() ?: 0.0) > 0)
+    val rewardOn = h.rewardFromWalletId != null
+    val rewardMinor = rewardText.toDoubleOrNull()?.let { com.hos.app.core.money.Money.toMinor(it) } ?: 0L
+    val rewardOk = !rewardOn || (rewardMinor > 0 && h.rewardToWalletId != null && h.rewardToWalletId != h.rewardFromWalletId)
+    val valid = h.name.isNotBlank() && h.goalId != 0L && rewardOk && (h.kind == HabitKind.YES_NO || (targetText.toDoubleOrNull() ?: 0.0) > 0)
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
         ScreenHeader(if (id == 0L) "New habit" else "Edit habit", onBack = onBack) {
@@ -164,12 +171,28 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                     }
                 }
             }
+            SectionTitle("Savings reward")
+            HosCard(padding = 8.dp) {
+                SwitchRow("Reward myself", rewardOn, { on ->
+                    h = if (on) h.copy(
+                        rewardFromWalletId = activeWallets.firstOrNull { it.kind == com.hos.app.core.database.WalletKind.LIQUID }?.id ?: activeWallets.firstOrNull()?.id,
+                        rewardToWalletId = activeWallets.firstOrNull { it.kind == com.hos.app.core.database.WalletKind.SAVINGS }?.id,
+                    ) else h.copy(rewardFromWalletId = null, rewardToWalletId = null, rewardMinor = null)
+                }, "Each day it's done, move money into savings")
+                if (rewardOn) {
+                    HosTextField(rewardText, { rewardText = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Amount per day", keyboardType = KeyboardType.Decimal)
+                    ValueRow("From", activeWallets.firstOrNull { it.id == h.rewardFromWalletId }?.name ?: "Choose…", { dialog = "rewardFrom" }, HosIcons.Wallet)
+                    ValueRow("Into", activeWallets.firstOrNull { it.id == h.rewardToWalletId }?.name ?: "Choose…", { dialog = "rewardTo" }, HosIcons.Wallet)
+                    if (h.rewardToWalletId != null && h.rewardToWalletId == h.rewardFromWalletId) Text("Pick two different wallets", fontSize = 12.sp, color = c.terra, modifier = Modifier.padding(4.dp))
+                }
+            }
             if (id != 0L) SwitchRow("Archived", h.isArchived, { h = h.copy(isArchived = it) }, "Hidden from lists, history kept")
             Spacer(Modifier.height(24.dp))
         }
         PillButton("Save", {
             val (n, d) = frequency()
-            val habit = h.copy(name = h.name.trim(), question = h.question.trim(), freqNum = n, freqDen = d, targetValue = targetText.toDoubleOrNull() ?: 0.0)
+            val habit = h.copy(name = h.name.trim(), question = h.question.trim(), freqNum = n, freqDen = d, targetValue = targetText.toDoubleOrNull() ?: 0.0,
+                rewardMinor = if (rewardOn) rewardMinor else null)
             app.applicationScope.launch { app.habits.saveHabit(habit) }
             onBack()
         }, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), enabled = valid)
@@ -179,6 +202,12 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
         "goal" -> {
             val active = goals.filter { !it.isArchived }
             ChoiceDialog("Life goal", active.map { it.title }, active.indexOfFirst { it.id == h.goalId }, { h = h.copy(goalId = active[it].id) }, { dialog = null })
+        }
+        "rewardFrom", "rewardTo" -> {
+            val from = dialog == "rewardFrom"
+            ChoiceDialog(if (from) "From" else "Into", activeWallets.map { it.name },
+                activeWallets.indexOfFirst { it.id == if (from) h.rewardFromWalletId else h.rewardToWalletId },
+                { i -> h = if (from) h.copy(rewardFromWalletId = activeWallets[i].id) else h.copy(rewardToWalletId = activeWallets[i].id) }, { dialog = null })
         }
         "time" -> MinutePickerDialog(h.reminderMinute ?: 480, { h = h.copy(reminderMinute = it) }, { dialog = null })
         "delete" -> ConfirmDialog("Delete habit?", "All its history is deleted. Linked tasks are kept but unlinked. Archive instead to keep history.", "Delete", {

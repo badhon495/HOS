@@ -79,6 +79,9 @@ import java.time.format.TextStyle
 import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -108,13 +111,15 @@ private data class TaskPart(val done: Int, val left: Int, val top: List<TaskRow>
 class HomeViewModel(private val app: HosApplication) : ViewModel() {
     // shortcut: "today" is fixed when the VM is created; reopening the tab after midnight refreshes it.
     val today = Dates.today()
-    private val monthStart = Dates.startOfDay(LocalDate.now().withDayOfMonth(1).toEpochDay())
     private val money = app.database.moneyDao()
     private val tasks = app.database.taskDao()
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val moneyFlow = combine(
         money.observeWalletBalances(),
-        money.observeTotals(monthStart, Long.MAX_VALUE),
+        app.prefs.settings.map { it.monthStartDay }.distinctUntilChanged().flatMapLatest { sd ->
+            money.observeTotals(Dates.startOfDay(com.hos.app.core.money.MoneyPeriod.start(com.hos.app.core.money.MoneyPeriod.monthOf(today, sd), sd)), Long.MAX_VALUE)
+        },
         money.observeRecent(3),
     ) { wallets, month, recent ->
         MoneyPart(wallets.totalOf(WalletKind.LIQUID), wallets.totalOf(WalletKind.SAVINGS), month.income, month.expense, recent)
@@ -188,7 +193,9 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
 
         // 2. Money: balance on the page itself, the two actions double as this month's totals
         item(key = "money") {
-            val month = LocalDate.ofEpochDay(vm.today).month.getDisplayName(TextStyle.FULL, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
+            val sd = s.settings.monthStartDay
+            val month = if (sd > 1) "since " + Dates.shortDate(com.hos.app.core.money.MoneyPeriod.start(com.hos.app.core.money.MoneyPeriod.monthOf(vm.today, sd), sd))
+                else LocalDate.ofEpochDay(vm.today).month.getDisplayName(TextStyle.FULL, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
             // One framed block: balance on top, the two action tiles nested inside with a smaller radius.
             Column(Modifier.padding(top = 24.dp).fillMaxWidth().clip(CardShape).background(c.card).padding(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 10.dp, bottom = 14.dp)) {
@@ -215,15 +222,16 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                     ) { vm.toggleHideBalance(!s.settings.hideBalance) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MoneyTile("Add", HosIcons.Plus, s.settings.money(s.monthIncome), "earned in $month", c.sageSoft, c.sage, Modifier.weight(1f)) {
+                    MoneyTile("Add", HosIcons.Plus, s.settings.money(s.monthIncome), if (sd > 1) "earned $month" else "earned in $month", c.sageSoft, c.sage, Modifier.weight(1f)) {
                         nav.navigate(Routes.txn(type = TxnType.INCOME))
                     }
-                    MoneyTile("Spend", HosIcons.Minus, s.settings.money(s.monthExpense), "spent in $month", c.terraSoft, c.terra, Modifier.weight(1f)) {
+                    MoneyTile("Spend", HosIcons.Minus, s.settings.money(s.monthExpense), if (sd > 1) "spent $month" else "spent in $month", c.terraSoft, c.terra, Modifier.weight(1f)) {
                         nav.navigate(Routes.txn(type = TxnType.EXPENSE))
                     }
                 }
             }
         }
+        item(key = "favorites") { com.hos.app.feature.budget.FavoritesRow(app, s.settings, Modifier.padding(top = 12.dp)) }
         if (s.recent.isNotEmpty()) {
             item(key = "recentTitle") {
                 SectionTitle("Recent transactions", Modifier.padding(top = 10.dp), action = "See all", onAction = { nav.navigate(Routes.BUDGET) { launchSingleTop = true } })

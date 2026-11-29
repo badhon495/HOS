@@ -96,8 +96,10 @@ object Routes {
     const val TASKS = "tasks"
     const val SETTINGS = "settings"
 
-    const val TXN = "txn?id={id}&type={type}"
-    fun txn(id: Long = 0, type: Int = 0) = "txn?id=$id&type=$type"
+    const val TXN = "txn?id={id}&type={type}&amount={amount}&title={title}&wallet={wallet}"
+    /** [amount], [title] and [wallet] prefill a new record (e.g. from an SMS suggestion). */
+    fun txn(id: Long = 0, type: Int = 0, amount: Long = 0, title: String = "", wallet: Long = 0) =
+        "txn?id=$id&type=$type&amount=$amount&title=${android.net.Uri.encode(title)}&wallet=$wallet"
     const val WALLETS = "wallets"
     const val CATEGORIES = "categories"
     const val RECURRING = "recurring"
@@ -166,6 +168,7 @@ fun HosApp(
                 MainActivity.OPEN_SPEND -> nav.navigate(Routes.txn(type = 0))
                 MainActivity.OPEN_NEW_TASK -> nav.navigate(Routes.taskEdit())
                 MainActivity.OPEN_REVIEW -> nav.navigate(Routes.review())
+                else -> if (pendingOpen.startsWith("txn?")) nav.navigate(pendingOpen)
             }
             onPendingOpenConsumed()
         }
@@ -205,8 +208,12 @@ fun HosApp(
                     composable(Routes.TASKS) { TasksScreen(app, nav) }
                     composable(Routes.SETTINGS) { SettingsScreen(app, nav) }
 
-                    composable(Routes.TXN, listOf(longArg("id"), navArgument("type") { type = NavType.IntType; defaultValue = 0 })) {
-                        TxnEditorScreen(app, it.arguments!!.getLong("id"), it.arguments!!.getInt("type"), back)
+                    composable(Routes.TXN, listOf(
+                        longArg("id"), navArgument("type") { type = NavType.IntType; defaultValue = 0 }, longArg("amount"), longArg("wallet"),
+                        navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                    )) {
+                        val a = it.arguments!!
+                        TxnEditorScreen(app, a.getLong("id"), a.getInt("type"), back, a.getLong("amount"), a.getString("title").orEmpty(), a.getLong("wallet"))
                     }
                     composable(Routes.WALLETS) { WalletsScreen(app, back) }
                     composable(Routes.CATEGORIES) { CategoriesScreen(app, back) }

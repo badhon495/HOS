@@ -138,6 +138,10 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
                     colors = SliderDefaults.colors(thumbColor = c.sage, activeTrackColor = c.sage, inactiveTrackColor = c.track),
                 )
             }
+            if (b.unit != null) SwitchRow(
+                "Roll over", b.rollover, { b = b.copy(rollover = it) },
+                if (b.type == BudgetType.SAVING) "A shortfall is added to next period's target" else "What's left is added to next period; overspending is taken off",
+            )
             if (id != 0L) SwitchRow("Archived", b.isArchived, { b = b.copy(isArchived = it) })
             Spacer(Modifier.height(24.dp))
         }
@@ -169,13 +173,16 @@ fun BudgetDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     if (b == null) return
     val ref = if (today < b.startEpochDay) b.startEpochDay else today
     val cycle = BudgetMath.cycle(b, ref, offset)
-    val rows by remember(b, cycle) {
-        cycle?.let { val (f, t) = cycleMillis(it); dao.observeBetween(f, t) } ?: flowOf(emptyList())
+    val loaded by remember(b, cycle) {
+        cycle?.let { dao.observeBetween(Dates.startOfDay(BudgetMath.loadFrom(b, it)), Dates.startOfDay(it.endDayExclusive)) } ?: flowOf(emptyList())
     }.collectAsStateWithLifecycle(emptyList<TxnRow>())
+    val start = cycle?.let { Dates.startOfDay(it.startDay) } ?: 0L
+    val rows = loaded.filter { it.txn.epochMillis >= start }
     val matching = rows.filter { BudgetMath.contribution(b, it) != 0L }
     val total = BudgetMath.total(b, rows)
-    val frac = if (b.targetMinor > 0) total.toFloat() / b.targetMinor else 0f
-    val over = b.type == BudgetType.EXPENSE && total > b.targetMinor
+    val limit = cycle?.let { BudgetMath.limit(b, it, loaded) } ?: b.targetMinor
+    val frac = if (limit > 0) total.toFloat() / limit else if (total > 0) 2f else 0f
+    val over = b.type == BudgetType.EXPENSE && total > limit
 
     LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
         item {
@@ -195,13 +202,17 @@ fun BudgetDetailScreen(app: HosApplication, id: Long, nav: NavController) {
                     }
                 } else cycle?.let { Text("${Dates.shortDate(it.startDay)} – ${Dates.shortDate(it.lastDay)}", fontSize = 13.sp, color = c.dim) }
                 Text(settings.money(total), style = DisplayNumberStyle, color = if (over) c.terra else c.text)
-                Text("${(frac * 100).toInt()}% of ${settings.money(b.targetMinor)}", fontSize = 13.sp, color = c.dim)
+                Text("${(frac * 100).toInt()}% of ${settings.money(limit)}", fontSize = 13.sp, color = c.dim)
+                if (limit != b.targetMinor) Text(
+                    "${settings.money(b.targetMinor)} + ${settings.money(limit - b.targetMinor, signed = true)} rolled over from last period",
+                    fontSize = 12.sp, color = c.faint,
+                )
                 Spacer(Modifier.height(10.dp))
                 ProgressBar(frac, color = if (over) c.terra else c.sage, height = 10.dp)
                 if (cycle != null && offset == 0 && b.type == BudgetType.EXPENSE) {
                     Text(
-                        if (over) "Over by ${settings.money(total - b.targetMinor)}"
-                        else "${settings.money(b.targetMinor - total)} left · ${settings.money(BudgetMath.safePerDay(b.targetMinor, total, cycle, today))} per day for ${(cycle.endDayExclusive - today).coerceAtLeast(1)} days",
+                        if (over) "Over by ${settings.money(total - limit)}"
+                        else "${settings.money(limit - total)} left · ${settings.money(BudgetMath.safePerDay(limit, total, cycle, today))} per day for ${(cycle.endDayExclusive - today).coerceAtLeast(1)} days",
                         fontSize = 13.sp, color = if (over) c.terra else c.sage, modifier = Modifier.padding(top = 8.dp),
                     )
                 }

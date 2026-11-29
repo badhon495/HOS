@@ -65,6 +65,15 @@ object HabitMath {
 
     private data class Interval(val begin: Long, val center: Long, val end: Long)
 
+    /** Whether a single day's own entry counts as done (used for per-day savings rewards). */
+    fun isDoneValue(habit: Habit, value: Int?): Boolean = when {
+        value == null || value == EntryValue.UNKNOWN -> false
+        habit.kind != HabitKind.NUMERICAL -> value == EntryValue.YES_MANUAL
+        value < 0 -> false
+        habit.targetType == TargetType.AT_LEAST -> value / 1000.0 >= habit.targetValue
+        else -> value / 1000.0 <= habit.targetValue
+    }
+
     fun compute(habit: Habit, entries: List<HabitEntry>, today: Long): HabitStats {
         val known = entries.filter { it.value != EntryValue.UNKNOWN }.sortedByDescending { it.epochDay }
         val numerical = habit.kind == HabitKind.NUMERICAL

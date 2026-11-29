@@ -35,7 +35,7 @@ class HosApplication : Application() {
     }
     val prefs by lazy { PrefsRepository(this) }
     val money by lazy { MoneyRepository(this, database.moneyDao(), prefs) }
-    val habits by lazy { HabitRepository(this, database.habitDao()) }
+    val habits by lazy { HabitRepository(this, database.habitDao(), database.moneyDao()) }
     val tasks by lazy { TaskRepository(this, database.taskDao()) }
     val backup by lazy { BackupRepository(this, database) }
 

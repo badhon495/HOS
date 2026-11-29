@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hos.app.HosApplication
 import com.hos.app.core.database.Category
+import com.hos.app.core.database.Favorite
 import com.hos.app.core.database.RecurringTxn
 import com.hos.app.core.database.Txn
 import com.hos.app.core.database.TxnType
@@ -73,6 +74,7 @@ import com.hos.app.core.money.Money
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.ChoiceDialog
 import com.hos.app.ui.ConfirmDialog
+import com.hos.app.ui.money
 import com.hos.app.ui.DayPickerDialog
 import com.hos.app.ui.HosChip
 import com.hos.app.ui.HosIcons
@@ -93,7 +95,10 @@ import kotlinx.coroutines.launch
 private val repeatLabels = listOf("Doesn't repeat", "Daily", "Weekly", "Monthly", "Yearly")
 
 @Composable
-fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -> Unit) {
+fun TxnEditorScreen(
+    app: HosApplication, id: Long, presetType: Int, onBack: () -> Unit,
+    presetAmount: Long = 0, presetTitle: String = "", presetWallet: Long = 0,
+) {
     val c = HosTheme.colors
     val dao = app.database.moneyDao()
     val snackbar = LocalSnackbar.current
@@ -102,20 +107,24 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
     val categories by dao.observeCategories().collectAsStateWithLifecycle(emptyList<Category>())
 
     var type by remember { mutableStateOf(presetType) }
-    var expr by remember { mutableStateOf("") }
+    var expr by remember { mutableStateOf(if (presetAmount > 0) Money.toInput(presetAmount) else "") }
     val amountFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     // New record: open straight into the amount with the system keyboard up.
-    LaunchedEffect(Unit) { if (id == 0L) amountFocus.requestFocus() }
-    var walletId by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) { if (id == 0L && presetAmount == 0L) amountFocus.requestFocus() }
+    var walletId by remember { mutableStateOf(presetWallet) }
     var toWalletId by remember { mutableStateOf<Long?>(null) }
     var toAmount by remember { mutableStateOf("") }
     var categoryId by remember { mutableStateOf<Long?>(null) }
-    var title by remember { mutableStateOf("") }
+    var title by remember { mutableStateOf(presetTitle) }
     var note by remember { mutableStateOf("") }
     var tags by remember { mutableStateOf("") }
     var millis by remember { mutableStateOf(System.currentTimeMillis()) }
     var repeat by remember { mutableStateOf(0) }
+    var favorite by remember { mutableStateOf(false) }
+    // Split: extra (category, amount) parts; the main category keeps the rest of the total.
+    var parts by remember { mutableStateOf(listOf<Pair<Long?, String>>()) }
+    var partPicker by remember { mutableStateOf<Int?>(null) }
     var existing by remember { mutableStateOf<Txn?>(null) }
     var dialog by remember { mutableStateOf<String?>(null) }
     var suggestions by remember { mutableStateOf(emptyList<String>()) }
@@ -147,12 +156,18 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
     val fromWallet = activeWallets.firstOrNull { it.wallet.id == walletId }?.wallet
     val toWallet = activeWallets.firstOrNull { it.wallet.id == toWalletId }?.wallet
     val crossCurrency = type == TxnType.TRANSFER && fromWallet != null && toWallet != null && fromWallet.currency != toWallet.currency
-    val valid = amountMinor > 0 && walletId != 0L && (type != TxnType.TRANSFER || (toWalletId != null && toWalletId != walletId))
+    val splitting = parts.isNotEmpty() && type != TxnType.TRANSFER && existing == null
+    val partMinors = parts.map { (_, e) -> Expression.evaluate(e)?.let { Money.toMinor(it) } ?: 0L }
+    val mainMinor = if (splitting) amountMinor - partMinors.sum() else amountMinor
+    val splitOk = !splitting || (mainMinor > 0 && partMinors.all { it > 0 })
+    val valid = amountMinor > 0 && walletId != 0L && splitOk && (type != TxnType.TRANSFER || (toWalletId != null && toWalletId != walletId))
 
     fun save() {
         if (!valid) return
+        val group = if (splitting) System.currentTimeMillis() else existing?.splitGroup
         val t = Txn(
-            id = existing?.id ?: 0, type = type, amountMinor = amountMinor, walletId = walletId,
+            id = existing?.id ?: 0, type = type, amountMinor = mainMinor, walletId = walletId, splitGroup = group,
+            rewardHabitId = existing?.rewardHabitId,
             toWalletId = if (type == TxnType.TRANSFER) toWalletId else null,
             toAmountMinor = if (crossCurrency) Expression.evaluate(toAmount)?.let { Money.toMinor(it) } else null,
             categoryId = if (type == TxnType.TRANSFER) null else categoryId,
@@ -161,6 +176,14 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
         )
         app.applicationScope.launch {
             app.money.saveTxn(t)
+            if (splitting) parts.forEachIndexed { i, (cat, _) ->
+                app.money.saveTxn(t.copy(id = 0, amountMinor = partMinors[i], categoryId = cat, photoPath = null))
+            }
+            if (favorite) dao.upsertFavorite(
+                Favorite(type = t.type, amountMinor = t.amountMinor, walletId = t.walletId, toWalletId = t.toWalletId, categoryId = t.categoryId,
+                    title = t.title.ifBlank { if (t.type == TxnType.TRANSFER) "Transfer" else cats.firstOrNull { it.id == t.categoryId }?.name ?: "Record" },
+                    tags = t.tags),
+            )
             if (repeat > 0) {
                 val unit = repeat - 1
                 val day = Dates.dayOf(millis)
@@ -176,6 +199,10 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
         ScreenHeader(if (id == 0L) "New record" else "Edit record", onBack = onBack) {
+            IconAction(HosIcons.Star, if (favorite) "Don't save as favourite" else "Save as favourite", {
+                favorite = !favorite
+                if (favorite) snackbar?.show("Will be saved to favourites")
+            }, tint = if (favorite) c.sage else c.dim)
             if (existing != null) IconAction(HosIcons.Trash, "Delete", { dialog = "delete" }, tint = c.terra)
         }
         Segmented(listOf("Expense", "Income", "Transfer"), type, { type = it; categoryId = null }, Modifier.padding(horizontal = 16.dp))
@@ -225,6 +252,13 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
             } else {
                 Text("Category", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
                 CategoryGrid(cats, categoryId) { categoryId = if (categoryId == it) null else it }
+                if (existing == null) SplitSection(
+                    parts, cats, mainMinor, cats.firstOrNull { it.id == categoryId }?.name ?: "Uncategorised", settings,
+                    onAdd = { parts = parts + (null to "") },
+                    onAmount = { i, v -> parts = parts.toMutableList().also { it[i] = it[i].first to v.filter { ch -> ch.isDigit() || ch in ".+-*/" } } },
+                    onPick = { partPicker = it },
+                    onRemove = { i -> parts = parts.toMutableList().also { it.removeAt(i) } },
+                )
             }
 
             ValueRow("Date", Dates.relativeDay(Dates.dayOf(millis)) + " · " + Dates.time(Dates.minuteOfDay(millis)), { dialog = "date" }, HosIcons.Calendar)
@@ -258,10 +292,41 @@ fun TxnEditorScreen(app: HosApplication, id: Long, presetType: Int, onBack: () -
         "date" -> DayPickerDialog(Dates.dayOf(millis), { d -> millis = Dates.millis(d, Dates.minuteOfDay(millis)); dialog = "time" }, { if (dialog == "date") dialog = null })
         "time" -> MinutePickerDialog(Dates.minuteOfDay(millis), { m -> millis = Dates.millis(Dates.dayOf(millis), m) }, { dialog = null })
         "repeat" -> ChoiceDialog("Repeat", repeatLabels, repeat, { repeat = it }, { dialog = null })
+        null -> partPicker?.let { i ->
+            ChoiceDialog("Category", cats.map { it.name }, cats.indexOfFirst { it.id == parts[i].first },
+                { k -> parts = parts.toMutableList().also { it[i] = cats[k].id to it[i].second } }, { partPicker = null })
+        }
         "delete" -> ConfirmDialog("Delete record?", "The wallet balance will update.", "Delete", {
             existing?.let { t -> app.applicationScope.launch { app.money.deleteTxns(listOf(t.id)) } }
             onBack()
         }, { dialog = null })
+    }
+}
+
+@Composable
+private fun SplitSection(
+    parts: List<Pair<Long?, String>>, cats: List<Category>, mainMinor: Long, mainName: String, settings: AppSettings,
+    onAdd: () -> Unit, onAmount: (Int, String) -> Unit, onPick: (Int) -> Unit, onRemove: (Int) -> Unit,
+) {
+    val c = HosTheme.colors
+    if (parts.isEmpty()) {
+        HosChip("Split across categories", false, onAdd, Modifier.padding(top = 8.dp), icon = "transfer")
+        return
+    }
+    Text("Split", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+    parts.forEachIndexed { i, (cat, expr) ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HosChip(cats.firstOrNull { it.id == cat }?.name ?: "Choose…", cat != null, { onPick(i) }, icon = cats.firstOrNull { it.id == cat }?.emoji)
+            HosTextField(expr, { onAmount(i, it) }, "Amount", Modifier.weight(1f), keyboardType = KeyboardType.Decimal)
+            IconAction(HosIcons.Close, "Remove part", { onRemove(i) }, tint = c.dim)
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+        Text(
+            if (mainMinor > 0) "$mainName keeps ${settings.money(mainMinor)}" else "Parts add up to more than the total",
+            fontSize = 13.sp, color = if (mainMinor > 0) c.dim else c.terra, modifier = Modifier.weight(1f),
+        )
+        HosChip("Add part", false, onAdd, icon = "transfer")
     }
 }
 

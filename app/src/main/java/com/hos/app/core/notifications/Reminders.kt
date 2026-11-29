@@ -30,6 +30,7 @@ object Reminders {
     const val CH_BUDGET = "budget"
     const val CH_BILLS = "bills"
     const val CH_REVIEW = "review"
+    const val CH_SMS = "sms"
 
     const val ACTION_HABIT = "com.hos.app.HABIT_REMINDER"
     const val ACTION_HABIT_DONE = "com.hos.app.HABIT_DONE"
@@ -46,6 +47,8 @@ object Reminders {
     fun budgetCode(id: Long) = (id * 10 + 3).toInt()
     fun billCode(id: Long) = (id * 10 + 4).toInt()
     const val REVIEW_CODE = 9
+    /** Distinct per message so several suggestions can stay visible; stays clear of the id*10+n codes' last digit. */
+    fun smsCode(body: String) = body.hashCode() * 10 + 7
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -56,6 +59,7 @@ object Reminders {
                 NotificationChannel(CH_BUDGET, "Budget alerts", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CH_BILLS, "Bill reminders", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CH_REVIEW, "Weekly review", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CH_SMS, "Records from SMS", NotificationManager.IMPORTANCE_DEFAULT),
             ),
         )
     }

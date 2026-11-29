@@ -294,6 +294,7 @@ fun HosTextField(
     singleLine: Boolean = true,
     keyboardType: KeyboardType = KeyboardType.Text,
     supporting: String? = null,
+    password: Boolean = false,
 ) {
     val c = HosTheme.colors
     OutlinedTextField(
@@ -303,7 +304,8 @@ fun HosTextField(
         singleLine = singleLine,
         minLines = if (singleLine) 1 else 2,
         shape = RoundedCornerShape(18.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType),
         keyboardActions = doneKeyboardActions(),
         supportingText = supporting?.let { { Text(it) } },
         colors = OutlinedTextFieldDefaults.colors(

@@ -23,6 +23,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.hos.app.feature.budget.defaultDay
+import com.hos.app.core.money.MoneyPeriod
+import com.hos.app.core.money.Insight
+import com.hos.app.core.money.Insights
+import com.hos.app.core.sms.SmsParser
+import com.hos.app.core.backup.BackupCrypto
+import org.junit.Assert.assertThrows
 
 class CoreLogicTest {
 
@@ -204,8 +210,100 @@ class CoreLogicTest {
     @Test
     fun budgetMonthOpensOnTodayLastOrFirstDay() {
         val today = LocalDate.of(2026, 11, 29).toEpochDay()
-        assertEquals(today, defaultDay(LocalDate.of(2026, 11, 1), today))
-        assertEquals(LocalDate.of(2026, 10, 31).toEpochDay(), defaultDay(LocalDate.of(2026, 10, 1), today))
-        assertEquals(LocalDate.of(2026, 12, 1).toEpochDay(), defaultDay(LocalDate.of(2026, 12, 1), today))
+        fun open(m: LocalDate) = defaultDay(MoneyPeriod.start(m, 1), MoneyPeriod.end(m, 1), today)
+        assertEquals(today, open(LocalDate.of(2026, 11, 1)))
+        assertEquals(LocalDate.of(2026, 10, 31).toEpochDay(), open(LocalDate.of(2026, 10, 1)))
+        assertEquals(LocalDate.of(2026, 12, 1).toEpochDay(), open(LocalDate.of(2026, 12, 1)))
+    }
+
+    // ---- Payday months ----
+    @Test fun paydayPeriods() {
+        val nov = LocalDate.of(2026, 11, 1)
+        assertEquals(LocalDate.of(2026, 11, 25).toEpochDay(), MoneyPeriod.start(nov, 25))
+        assertEquals(LocalDate.of(2026, 12, 25).toEpochDay(), MoneyPeriod.end(nov, 25))
+        // 24 Nov belongs to the period that started 25 Oct; 25 Nov starts November's.
+        assertEquals(LocalDate.of(2026, 10, 1), MoneyPeriod.monthOf(LocalDate.of(2026, 11, 24).toEpochDay(), 25))
+        assertEquals(nov, MoneyPeriod.monthOf(LocalDate.of(2026, 11, 25).toEpochDay(), 25))
+        // Start day past February's end clamps to its last day.
+        assertEquals(LocalDate.of(2026, 2, 28).toEpochDay(), MoneyPeriod.start(LocalDate.of(2026, 2, 1), 30))
+        assertEquals(nov, MoneyPeriod.monthOf(LocalDate.of(2026, 11, 3).toEpochDay(), 1))
+    }
+
+    // ---- Rollover ----
+    @Test fun rolloverCarriesLastCycle() {
+        val start = LocalDate.of(2026, 10, 1).toEpochDay()
+        val b = Budget(name = "food", targetMinor = 1000, startEpochDay = start, rollover = true)
+        val nov = BudgetMath.cycle(b, LocalDate.of(2026, 11, 10).toEpochDay())!!
+        fun spend(day: LocalDate, amount: Long) = TxnRow(
+            Txn(type = TxnType.EXPENSE, amountMinor = amount, walletId = 1, epochMillis = com.hos.app.core.time.Dates.startOfDay(day.toEpochDay())),
+            null, null, null, "w", 1.0, null,
+        )
+        assertEquals(start, BudgetMath.loadFrom(b, nov))
+        val rows = listOf(spend(LocalDate.of(2026, 10, 5), 700), spend(LocalDate.of(2026, 11, 2), 200))
+        assertEquals(1300L, BudgetMath.limit(b, nov, rows)) // 300 left in October
+        assertEquals(200L, BudgetMath.cycleTotal(b, nov, rows))
+        val over = listOf(spend(LocalDate.of(2026, 10, 5), 1600))
+        assertEquals(400L, BudgetMath.limit(b, nov, over)) // overspent by 600
+        assertEquals(1000L, BudgetMath.limit(b.copy(rollover = false), nov, rows))
+        val first = BudgetMath.cycle(b, start)!!
+        assertEquals(1000L, BudgetMath.limit(b, first, rows)) // no earlier cycle
+    }
+
+    // ---- Insights ----
+    @Test fun spendingInsights() {
+        fun e(amount: Long, cat: String, title: String = "") =
+            TxnRow(Txn(type = TxnType.EXPENSE, amountMinor = amount, walletId = 1, title = title, epochMillis = 0), cat, null, null, "w", 1.0, null)
+        val now = listOf(e(3500, "Food"), e(1000, "Bus"), e(500, "Food", "Cake"))
+        val before = listOf(e(2000, "Food"), e(1000, "Bus"))
+        val out = Insights.compute(now, before, todaySpent = 600, usualDaily = 200)
+        assertEquals(Insight.TodayHigh(600, 200), out[0])
+        assertEquals(Insight.TotalChange(66, 5000, 3000), out[1])
+        assertEquals(Insight.CategoryChange("Food", 100, 4000, 2000), out[2])
+        assertTrue(out.none { it is Insight.CategoryChange && it.category == "Bus" }) // unchanged
+        assertTrue(Insights.compute(emptyList(), emptyList(), 0, 0).isEmpty())
+    }
+
+    // ---- SMS ----
+    @Test fun smsParsing() {
+        val r = SmsParser.parse("bKash", "You have received Tk 1,500.00 from 01711000000. Fee Tk 0.00. Balance Tk 3,210.50. TrxID ABC123")!!
+        assertEquals(TxnType.INCOME, r.type)
+        assertEquals(150_000L, r.amountMinor)
+        assertEquals("bKash received", r.title)
+        val pay = SmsParser.parse("bKash", "Payment Tk 350.00 to Shop X successful. Balance Tk 2,860.50")!!
+        assertEquals(TxnType.EXPENSE to 35_000L, pay.type to pay.amountMinor)
+        // Balance mentioned first must not be taken as the amount.
+        val bank = SmsParser.parse("CITYBANK", "Balance BDT 9,000.00. Your A/C XX1234 debited by BDT 2,500 on 29-Nov")!!
+        assertEquals(TxnType.EXPENSE to 250_000L, bank.type to bank.amountMinor)
+        assertEquals(TxnType.TRANSFER, SmsParser.parse("NAGAD", "Cash Out Tk 1000.00 successful. Fee Tk 18.50")!!.type)
+        assertNull(SmsParser.parse("bKash", "Your bKash verification code is 123456. Tk 0"))
+        assertNull(SmsParser.parse("Robi", "Get 20% discount on Tk 500 recharge"))
+        assertNull(SmsParser.parse("Friend", "see you at 5"))
+        assertEquals("bKash personal", SmsParser.matchWallet("bKash", listOf("Cash", "bKash personal")) { it })
+        assertNull(SmsParser.matchWallet("Nagad", listOf("Cash", "bKash")) { it })
+    }
+
+    // ---- Encrypted backup ----
+    @Test fun backupEncryptionRoundTrip() {
+        val plain = "{\"app\":\"HOS\"}".toByteArray()
+        val enc = BackupCrypto.encrypt(plain, "s3cret".toCharArray())
+        assertTrue(BackupCrypto.isEncrypted(enc))
+        assertFalse(BackupCrypto.isEncrypted(plain))
+        assertFalse(String(enc).contains("HOS\""))
+        assertTrue(plain.contentEquals(BackupCrypto.decrypt(enc, "s3cret".toCharArray())))
+        assertThrows(BackupCrypto.WrongPassword::class.java) { BackupCrypto.decrypt(enc, "wrong".toCharArray()) }
+    }
+
+    // ---- Habit reward ----
+    @Test fun rewardDoneValue() {
+        val yn = Habit(id = 1, goalId = 1, name = "x")
+        assertTrue(HabitMath.isDoneValue(yn, EntryValue.YES_MANUAL))
+        assertFalse(HabitMath.isDoneValue(yn, EntryValue.SKIP))
+        assertFalse(HabitMath.isDoneValue(yn, null))
+        val smoke = Habit(id = 2, goalId = 1, name = "cigarettes", kind = HabitKind.NUMERICAL, targetType = com.hos.app.core.database.TargetType.AT_MOST, targetValue = 0.0)
+        assertTrue(HabitMath.isDoneValue(smoke, 0))
+        assertFalse(HabitMath.isDoneValue(smoke, 2_000))
+        val read = Habit(id = 3, goalId = 1, name = "read", kind = HabitKind.NUMERICAL, targetValue = 10.0)
+        assertTrue(HabitMath.isDoneValue(read, 10_000))
+        assertFalse(HabitMath.isDoneValue(read, 9_000))
     }
 }

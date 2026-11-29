@@ -79,6 +79,33 @@ data class Txn(
     val recurringId: Long? = null,
     /** Receipt image in app storage (filesDir/receipts); not included in JSON backups. */
     val photoPath: String? = null,
+    /** Records saved together by splitting one payment across categories share this id. */
+    val splitGroup: Long? = null,
+    /** Set on the transfer a habit check-in made as its savings reward. */
+    val rewardHabitId: Long? = null,
+)
+
+/** A saved record added again with one tap. */
+@Immutable @Serializable
+@Entity(
+    tableName = "favorite",
+    foreignKeys = [
+        ForeignKey(Wallet::class, ["id"], ["walletId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Wallet::class, ["id"], ["toWalletId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Category::class, ["id"], ["categoryId"], onDelete = ForeignKey.SET_NULL),
+    ],
+    indices = [Index("walletId"), Index("toWalletId"), Index("categoryId")],
+)
+data class Favorite(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val type: Int,
+    val amountMinor: Long,
+    val walletId: Long,
+    val toWalletId: Long? = null,
+    val categoryId: Long? = null,
+    val title: String = "",
+    val tags: String = "",
+    val sortOrder: Int = 0,
 )
 
 object PeriodUnit { const val DAY = 0; const val WEEK = 1; const val MONTH = 2; const val YEAR = 3 }
@@ -133,6 +160,8 @@ data class Budget(
     val lastAlertLevel: Int = 0,
     val lastAlertCycleStart: Long = Long.MIN_VALUE,
     val isArchived: Boolean = false,
+    /** Repeating budgets: what was left (or overspent) last cycle is added to this cycle's limit. */
+    @ColumnInfo(defaultValue = "0") val rollover: Boolean = false,
 )
 
 @Immutable @Serializable
@@ -194,6 +223,10 @@ data class Habit(
     val reminderDays: Int = 127,
     val isArchived: Boolean = false,
     val position: Int = 0,
+    /** Savings reward: each day the habit is done, move [rewardMinor] from one wallet to another. */
+    val rewardMinor: Long? = null,
+    val rewardFromWalletId: Long? = null,
+    val rewardToWalletId: Long? = null,
 )
 
 object EntryValue {
