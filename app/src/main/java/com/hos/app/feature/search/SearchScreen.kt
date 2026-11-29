@@ -1,7 +1,5 @@
 package com.hos.app.feature.search
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -75,10 +73,10 @@ fun SearchScreen(app: HosApplication, nav: NavController) {
     }
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
-        ScreenHeader(tr("Search"), onBack = { nav.popBackStack() })
+        ScreenHeader("Search", onBack = { nav.popBackStack() })
         OutlinedTextField(
             value = query, onValueChange = { query = it }, singleLine = true, shape = PillShape,
-            placeholder = { Text(tr("Records, tasks, habits, goals, #tags"), color = c.faint) },
+            placeholder = { Text("Records, tasks, habits, goals, #tags", color = c.faint) },
             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.sage, unfocusedBorderColor = c.line, focusedTextColor = c.text,
                 unfocusedTextColor = c.text, focusedContainerColor = c.card, unfocusedContainerColor = c.card, cursorColor = c.sage),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).focusRequester(focus),
@@ -86,17 +84,17 @@ fun SearchScreen(app: HosApplication, nav: NavController) {
         val r = results
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             if (r == null) return@LazyColumn
-            if (r.isEmpty) item { EmptyState("list", tr("Nothing found"), tr("Try a shorter word or a #tag.")) }
+            if (r.isEmpty) item { EmptyState("list", "Nothing found", "Try a shorter word or a #tag.") }
             if (r.goals.isNotEmpty()) {
-                item { SectionTitle(tr("Life goals")) }
+                item { SectionTitle("Life goals") }
                 items(r.goals, key = { "g${it.id}" }) { g -> Line(g.title, g.why) { nav.navigate(Routes.goalDetail(g.id)) } }
             }
             if (r.habits.isNotEmpty()) {
-                item { SectionTitle(tr("Habits")) }
+                item { SectionTitle("Habits") }
                 items(r.habits, key = { "h${it.id}" }) { h -> Line(h.name, h.question) { nav.navigate(Routes.habitDetail(h.id)) } }
             }
             if (r.tasks.isNotEmpty()) {
-                item { SectionTitle(tr("Tasks")) }
+                item { SectionTitle("Tasks") }
                 items(r.tasks, key = { "t${it.task.id}" }) { row ->
                     Box(Modifier.padding(vertical = 3.dp)) {
                         TaskRowContent(row, today, onToggle = {
@@ -106,7 +104,7 @@ fun SearchScreen(app: HosApplication, nav: NavController) {
                 }
             }
             if (r.txns.isNotEmpty()) {
-                item { SectionTitle(tr("Records")) }
+                item { SectionTitle("Records") }
                 items(r.txns, key = { "x${it.txn.id}" }) { row ->
                     Box(Modifier.padding(vertical = 2.dp).clip(ListRowShape).background(c.card).padding(horizontal = 10.dp)) {
                         TxnLine(row, settings) { nav.navigate(Routes.txn(id = row.txn.id)) }

@@ -1,7 +1,5 @@
 package com.hos.app.ui
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.runtime.Composable
@@ -43,7 +41,7 @@ fun ClampedFontScale(max: Float = 1.3f, content: @Composable () -> Unit) {
     }
 }
 
-/** Keyboard tr("Done")/tr("Search") key: closes the keyboard and drops focus instead of leaving the field armed. */
+/** Keyboard "Done"/"Search" key: closes the keyboard and drops focus instead of leaving the field armed. */
 @Composable
 fun doneKeyboardActions(): KeyboardActions {
     val focusManager = LocalFocusManager.current

@@ -1,7 +1,5 @@
 package com.hos.app.feature.review
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -100,35 +98,35 @@ fun ReviewScreen(app: HosApplication, yearArg: Int, nav: NavController) {
 
     LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
         item {
-            ScreenHeader(if (mode == 0) tr("Week in review") else tr("Year in review"), onBack = { nav.popBackStack() })
-            Segmented(listOf(tr("Week"), tr("Year")), mode, { mode = it; offset = 0 })
+            ScreenHeader(if (mode == 0) "Week in review" else "Year in review", onBack = { nav.popBackStack() })
+            Segmented(listOf("Week", "Year"), mode, { mode = it; offset = 0 })
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                IconAction(HosIcons.ChevronLeft, if (mode == 0) tr("Previous week") else tr("Previous year")) { offset-- }
+                IconAction(HosIcons.ChevronLeft, if (mode == 0) "Previous week" else "Previous year") { offset-- }
                 Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                if (offset < 0) IconAction(HosIcons.ChevronRight, if (mode == 0) tr("Next week") else tr("Next year")) { offset++ }
+                if (offset < 0) IconAction(HosIcons.ChevronRight, if (mode == 0) "Next week" else "Next year") { offset++ }
                 else Spacer(Modifier.width(48.dp))
             }
         }
-        val r = review ?: run { item { Text(tr("Loading…"), color = c.faint, modifier = Modifier.padding(16.dp)) }; return@LazyColumn }
+        val r = review ?: run { item { Text("Loading…", color = c.faint, modifier = Modifier.padding(16.dp)) }; return@LazyColumn }
 
-        item { SectionTitle(tr("Money")) }
+        item { SectionTitle("Money") }
         item {
             HosCard {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Stat(tr("Earned"), settings.money(r.money.income), c.sage)
-                    Stat(tr("Spent"), settings.money(r.money.expense), c.terra)
-                    Stat(tr("Kept"), settings.money(r.money.income - r.money.expense, signed = true), c.text)
+                    Stat("Earned", settings.money(r.money.income), c.sage)
+                    Stat("Spent", settings.money(r.money.expense), c.terra)
+                    Stat("Kept", settings.money(r.money.income - r.money.expense, signed = true), c.text)
                 }
                 if (r.prevExpense > 0) {
                     val change = ((r.money.expense - r.prevExpense) * 100 / r.prevExpense).toInt()
                     Text(
-                        tr(if (change >= 0) (if (mode == 0) "Spending up {0}% on the week before" else "Spending up {0}% on the year before") else (if (mode == 0) "Spending down {0}% on the week before" else "Spending down {0}% on the year before"), kotlin.math.abs(change)),
+                        "Spending ${if (change >= 0) "up" else "down"} ${kotlin.math.abs(change)}% on the ${if (mode == 0) "week" else "year"} before",
                         fontSize = 13.sp, color = if (change > 0) c.terra else c.sage, modifier = Modifier.padding(top = 10.dp),
                     )
                 }
                 if (r.money.topCategories.isNotEmpty()) {
-                    Text(tr("Where it went"), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                    Text("Where it went", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
                     val max = r.money.topCategories.first().minor.coerceAtLeast(1)
                     r.money.topCategories.forEach { cat ->
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
@@ -142,24 +140,24 @@ fun ReviewScreen(app: HosApplication, yearArg: Int, nav: NavController) {
         }
         if (mode == 1) item {
             HosCard(Modifier.padding(top = 10.dp)) {
-                Text(tr("Spending by month"), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(bottom = 8.dp))
+                Text("Spending by month", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(bottom = 8.dp))
                 MonthBars(r.monthlyExpense, c.terra)
             }
         }
         if (r.budgets.isNotEmpty()) {
-            item { SectionTitle(tr("Budgets")) }
+            item { SectionTitle("Budgets") }
             r.budgets.forEach { p -> item(key = "b${p.budget.id}") { BudgetCard(p, settings, Modifier.padding(bottom = 8.dp)) { nav.navigate(Routes.budgetDetail(p.budget.id)) } } }
         }
 
-        item { SectionTitle(tr("Habits")) }
+        item { SectionTitle("Habits") }
         item {
             HosCard {
-                if (r.habits.isEmpty()) Text(tr("No habits yet."), fontSize = 13.sp, color = c.faint)
+                if (r.habits.isEmpty()) Text("No habits yet.", fontSize = 13.sp, color = c.faint)
                 r.habits.forEach { h ->
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 5.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text(h.name, fontSize = 14.sp, color = c.text)
-                            Text(tr(if (h.done == 1) "{0} day done · longest run {1}" else "{0} days done · longest run {1}", h.done, h.bestRun), fontSize = 12.sp, color = c.faint)
+                            Text("${h.done} ${if (h.done == 1) "day" else "days"} done · longest run ${h.bestRun}", fontSize = 12.sp, color = c.faint)
                         }
                         Text("${(h.score * 100).toInt()}%", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = paletteColor(h.color))
                     }
@@ -167,10 +165,10 @@ fun ReviewScreen(app: HosApplication, yearArg: Int, nav: NavController) {
             }
         }
 
-        item { SectionTitle(tr("Tasks")) }
+        item { SectionTitle("Tasks") }
         item {
             HosCard {
-                Text(tr("{0} tasks completed", r.tasksDone), fontSize = 15.sp, color = c.text)
+                Text("${r.tasksDone} tasks completed", fontSize = 15.sp, color = c.text)
             }
         }
     }
@@ -205,7 +203,7 @@ private fun Stat(label: String, value: String, color: androidx.compose.ui.graphi
 private fun MonthBars(values: List<Long>, color: androidx.compose.ui.graphics.Color) {
     val c = HosTheme.colors
     val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1L)
-    Canvas(Modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = tr("Monthly spending bar chart") }) {
+    Canvas(Modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = "Monthly spending bar chart" }) {
         val slot = size.width / 12
         val bar = slot * 0.6f
         values.forEachIndexed { i, v ->
@@ -214,7 +212,7 @@ private fun MonthBars(values: List<Long>, color: androidx.compose.ui.graphics.Co
         }
     }
     Row(Modifier.fillMaxWidth()) {
-        tr("JFMAMJJASOND").forEach { Text("$it", fontSize = 10.sp, color = c.faint, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+        "JFMAMJJASOND".forEach { Text("$it", fontSize = 10.sp, color = c.faint, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
     }
     Spacer(Modifier.height(4.dp))
 }

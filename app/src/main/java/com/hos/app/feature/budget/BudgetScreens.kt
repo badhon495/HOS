@@ -1,7 +1,5 @@
 package com.hos.app.feature.budget
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -74,7 +72,7 @@ import com.hos.app.ui.theme.HosTheme
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-private val periodLabels = listOf(tr("Daily"), tr("Weekly"), tr("Monthly"), tr("Yearly"))
+private val periodLabels = listOf("Daily", "Weekly", "Monthly", "Yearly")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,23 +93,23 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
     val valid = b.name.isNotBlank() && targetMinor > 0 && (b.unit != null || (b.endEpochDay ?: -1) >= b.startEpochDay)
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
-        ScreenHeader(if (id == 0L) tr("New budget") else tr("Edit budget"), onBack = onBack)
+        ScreenHeader(if (id == 0L) "New budget" else "Edit budget", onBack = onBack)
         if (!loaded) return@Column
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            Segmented(listOf(tr("Spending limit"), tr("Saving goal")), b.type, { b = b.copy(type = it) })
-            HosTextField(b.name, { b = b.copy(name = it) }, if (b.type == BudgetType.SAVING) tr("Name, e.g. Eid trip") else tr("Name, e.g. Food & groceries"))
-            HosTextField(target, { target = it.filter { ch -> ch.isDigit() || ch == '.' } }, tr("Target amount"), keyboardType = KeyboardType.Decimal)
+            Segmented(listOf("Spending limit", "Saving goal"), b.type, { b = b.copy(type = it) })
+            HosTextField(b.name, { b = b.copy(name = it) }, if (b.type == BudgetType.SAVING) "Name, e.g. Eid trip" else "Name, e.g. Food & groceries")
+            HosTextField(target, { target = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Target amount", keyboardType = KeyboardType.Decimal)
 
-            SectionTitle(tr("Period"))
+            SectionTitle("Period")
             HosCard(padding = 8.dp) {
-                SwitchRow(tr("Repeats"), b.unit != null, { b = b.copy(unit = if (it) PeriodUnit.MONTH else null, endEpochDay = if (it) null else b.startEpochDay + 30) })
-                if (b.unit != null) ValueRow(tr("Every"), periodLabels[b.unit!!], { dialog = "period" }, HosIcons.Repeat)
-                ValueRow(tr("Starts"), Dates.shortDate(b.startEpochDay), { dialog = "start" }, HosIcons.Calendar)
-                if (b.unit == null) ValueRow(tr("Ends"), b.endEpochDay?.let { Dates.shortDate(it) } ?: tr("Pick"), { dialog = "end" }, HosIcons.Calendar)
+                SwitchRow("Repeats", b.unit != null, { b = b.copy(unit = if (it) PeriodUnit.MONTH else null, endEpochDay = if (it) null else b.startEpochDay + 30) })
+                if (b.unit != null) ValueRow("Every", periodLabels[b.unit!!], { dialog = "period" }, HosIcons.Repeat)
+                ValueRow("Starts", Dates.shortDate(b.startEpochDay), { dialog = "start" }, HosIcons.Calendar)
+                if (b.unit == null) ValueRow("Ends", b.endEpochDay?.let { Dates.shortDate(it) } ?: "Pick", { dialog = "end" }, HosIcons.Calendar)
             }
 
-            SectionTitle(tr("Categories"))
-            Text(if (cats.isEmpty()) tr("All categories") else tr("{0} selected", cats.size), fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            SectionTitle("Categories")
+            Text(if (cats.isEmpty()) "All categories" else "${cats.size} selected", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 categories.filter { !it.isArchived && (b.type == BudgetType.SAVING || it.type == TxnType.EXPENSE) }.forEach { cat ->
                     HosChip(cat.name, cat.id in cats, icon = cat.emoji, onClick = {
@@ -120,8 +118,8 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
                     })
                 }
             }
-            SectionTitle(tr("Wallets"))
-            Text(if (ws.isEmpty()) tr("All wallets") else tr("{0} selected", ws.size), fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            SectionTitle("Wallets")
+            Text(if (ws.isEmpty()) "All wallets" else "${ws.size} selected", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 wallets.filter { !it.wallet.isArchived }.forEach { w ->
                     HosChip(w.wallet.name, w.wallet.id in ws, icon = w.wallet.emoji, onClick = {
@@ -130,27 +128,27 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
                     })
                 }
             }
-            HosTextField(b.tags, { b = b.copy(tags = it.replace(" ", "")) }, tr("Only records with tags (optional, comma separated)"))
+            HosTextField(b.tags, { b = b.copy(tags = it.replace(" ", "")) }, "Only records with tags (optional, comma separated)")
 
             if (b.type == BudgetType.EXPENSE) {
-                SectionTitle(tr("Alert"))
-                Text(if (b.alertPercent == 0) tr("Only when over budget") else tr("Notify at {0}% and when over", b.alertPercent), fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(start = 4.dp))
+                SectionTitle("Alert")
+                Text(if (b.alertPercent == 0) "Only when over budget" else "Notify at ${b.alertPercent}% and when over", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(start = 4.dp))
                 Slider(
                     value = b.alertPercent.toFloat(), onValueChange = { b = b.copy(alertPercent = (it / 5).toInt() * 5) }, valueRange = 0f..95f,
                     colors = SliderDefaults.colors(thumbColor = c.sage, activeTrackColor = c.sage, inactiveTrackColor = c.track),
                 )
             }
-            if (id != 0L) SwitchRow(tr("Archived"), b.isArchived, { b = b.copy(isArchived = it) })
+            if (id != 0L) SwitchRow("Archived", b.isArchived, { b = b.copy(isArchived = it) })
             Spacer(Modifier.height(24.dp))
         }
-        PillButton(tr("Save"), {
+        PillButton("Save", {
             val saved = b.copy(name = b.name.trim(), targetMinor = targetMinor, lastAlertLevel = 0, lastAlertCycleStart = Long.MIN_VALUE)
             app.applicationScope.launch { dao.upsertBudget(saved); app.money.checkBudgetAlerts() }
             onBack()
         }, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), enabled = valid)
     }
     when (dialog) {
-        "period" -> ChoiceDialog(tr("Repeats"), periodLabels, b.unit ?: 2, { b = b.copy(unit = it) }, { dialog = null })
+        "period" -> ChoiceDialog("Repeats", periodLabels, b.unit ?: 2, { b = b.copy(unit = it) }, { dialog = null })
         "start" -> DayPickerDialog(b.startEpochDay, { b = b.copy(startEpochDay = it) }, { dialog = null })
         "end" -> DayPickerDialog(b.endEpochDay ?: b.startEpochDay, { b = b.copy(endEpochDay = it) }, { dialog = null })
     }
@@ -181,36 +179,36 @@ fun BudgetDetailScreen(app: HosApplication, id: Long, nav: NavController) {
 
     LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
         item {
-            ScreenHeader(b.name, subtitle = if (b.type == BudgetType.SAVING) tr("Saving goal") else tr("Spending limit"), onBack = { nav.popBackStack() }) {
+            ScreenHeader(b.name, subtitle = if (b.type == BudgetType.SAVING) "Saving goal" else "Spending limit", onBack = { nav.popBackStack() }) {
                 IconAction(HosIcons.Edit, "Edit") { nav.navigate(Routes.budgetEdit(b.id)) }
-                IconAction(HosIcons.Trash, tr("Delete"), { confirm = true }, tint = c.terra)
+                IconAction(HosIcons.Trash, "Delete", { confirm = true }, tint = c.terra)
             }
         }
         item {
             HosCard {
                 if (b.unit != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconAction(HosIcons.ChevronLeft, tr("Previous period"), { if (BudgetMath.cycle(b, ref, offset - 1) != null) offset-- })
+                        IconAction(HosIcons.ChevronLeft, "Previous period", { if (BudgetMath.cycle(b, ref, offset - 1) != null) offset-- })
                         Text(cycle?.let { "${Dates.shortDate(it.startDay)} – ${Dates.shortDate(it.lastDay)}" } ?: "", fontSize = 13.sp, color = c.dim,
                             modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        IconAction(HosIcons.ChevronRight, tr("Next period"), { if (offset < 0) offset++ })
+                        IconAction(HosIcons.ChevronRight, "Next period", { if (offset < 0) offset++ })
                     }
                 } else cycle?.let { Text("${Dates.shortDate(it.startDay)} – ${Dates.shortDate(it.lastDay)}", fontSize = 13.sp, color = c.dim) }
                 Text(settings.money(total), style = DisplayNumberStyle, color = if (over) c.terra else c.text)
-                Text(tr("{0}% of {1}", (frac * 100).toInt(), settings.money(b.targetMinor)), fontSize = 13.sp, color = c.dim)
+                Text("${(frac * 100).toInt()}% of ${settings.money(b.targetMinor)}", fontSize = 13.sp, color = c.dim)
                 Spacer(Modifier.height(10.dp))
                 ProgressBar(frac, color = if (over) c.terra else c.sage, height = 10.dp)
                 if (cycle != null && offset == 0 && b.type == BudgetType.EXPENSE) {
                     Text(
-                        if (over) tr("Over by {0}", settings.money(total - b.targetMinor))
-                        else tr("{0} left · {1} per day for {2} days", settings.money(b.targetMinor - total), settings.money(BudgetMath.safePerDay(b.targetMinor, total, cycle, today)), (cycle.endDayExclusive - today).coerceAtLeast(1)),
+                        if (over) "Over by ${settings.money(total - b.targetMinor)}"
+                        else "${settings.money(b.targetMinor - total)} left · ${settings.money(BudgetMath.safePerDay(b.targetMinor, total, cycle, today))} per day for ${(cycle.endDayExclusive - today).coerceAtLeast(1)} days",
                         fontSize = 13.sp, color = if (over) c.terra else c.sage, modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             }
         }
-        item { SectionTitle(tr("Records ({0})", matching.size)) }
+        item { SectionTitle("Records (${matching.size})") }
         items(matching, key = { it.txn.id }) { r -> TxnLine(r, settings) { nav.navigate(Routes.txn(id = r.txn.id)) } }
     }
-    if (confirm) ConfirmDialog(tr("Delete budget?"), tr("Records are kept."), tr("Delete"), { scope.launch { dao.deleteBudget(b) } }, { confirm = false })
+    if (confirm) ConfirmDialog("Delete budget?", "Records are kept.", "Delete", { scope.launch { dao.deleteBudget(b) } }, { confirm = false })
 }

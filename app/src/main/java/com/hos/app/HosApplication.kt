@@ -12,7 +12,6 @@ import com.hos.app.core.database.TaskRepository
 import com.hos.app.core.datastore.Keys
 import com.hos.app.core.datastore.PrefsRepository
 import com.hos.app.core.money.Receipts
-import com.hos.app.core.i18n.I18n
 import com.hos.app.core.notifications.Reminders
 import com.hos.app.core.widgets.refreshWidgets
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +41,6 @@ class HosApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        I18n.apply(I18n.saved(this))
         if (BuildConfig.DEBUG) enableStrictMode()
         Reminders.ensureChannels(this)
         applicationScope.launch(Dispatchers.IO) {

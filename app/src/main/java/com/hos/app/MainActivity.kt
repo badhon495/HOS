@@ -1,7 +1,5 @@
 package com.hos.app
 
-import com.hos.app.core.i18n.tr
-
 import android.content.Intent
 import android.graphics.Color.TRANSPARENT
 import android.os.Build
@@ -17,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hos.app.core.datastore.AppSettings
-import com.hos.app.core.i18n.I18n
 import com.hos.app.core.security.AppLock
 import com.hos.app.ui.theme.resolveIsDark
 
@@ -33,7 +30,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        I18n.apply(I18n.saved(this)) // "System" may have changed while the app was away
         pendingOpen = intent?.getStringExtra(EXTRA_OPEN)
         intent?.removeExtra(EXTRA_OPEN)
         val app = application as HosApplication
@@ -72,7 +68,7 @@ class MainActivity : FragmentActivity() {
         if (!isChangingConfigurations) backgroundedAt = System.currentTimeMillis()
     }
 
-    private fun promptUnlock() = AppLock.authenticate(this, tr("Unlock HOS")) { markUnlocked() }
+    private fun promptUnlock() = AppLock.authenticate(this, "Unlock HOS") { markUnlocked() }
 
     /** Called after any successful authentication, e.g. when turning the lock on in Settings. */
     fun markUnlocked() {

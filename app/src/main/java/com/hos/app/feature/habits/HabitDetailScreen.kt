@@ -1,7 +1,5 @@
 package com.hos.app.feature.habits
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -94,16 +92,16 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
                 Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     val monthAgo = stats.scoreAt(today - 30)
                     val delta = ((stats.scoreToday - monthAgo) * 100).toInt()
-                    Big("${(stats.scoreToday * 100).toInt()}%", tr("strength"), tr("{0} this month", if (delta >= 0) "+$delta" else "$delta"))
-                    Big("${stats.currentStreak}", tr("current streak"), null)
-                    Big("${stats.bestStreak}", tr("best streak"), null)
-                    Big("${stats.completed.count { it }}", tr("total"), null)
+                    Big("${(stats.scoreToday * 100).toInt()}%", "strength", "${if (delta >= 0) "+$delta" else "$delta"} this month")
+                    Big("${stats.currentStreak}", "current streak", null)
+                    Big("${stats.bestStreak}", "best streak", null)
+                    Big("${stats.completed.count { it }}", "total", null)
                 }
                 if (h.question.isNotBlank()) Text(h.question, color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
             }
         }
 
-        item { SectionTitle(tr("Strength")) }
+        item { SectionTitle("Strength") }
         item {
             HosCard {
                 Segmented(listOf("1M", "3M", "1Y"), range, { range = it })
@@ -113,20 +111,20 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
             }
         }
 
-        item { SectionTitle(tr("History")) }
+        item { SectionTitle("History") }
         item {
             HosCard {
                 Heatmap(stats, today, settings.firstDayOfWeek, onTap = { d -> if (h.kind == com.hos.app.core.database.HabitKind.YES_NO) app.applicationScope.launch { app.habits.toggle(h.id, d) } else entryDay = d },
                     onLong = { entryDay = it })
-                Text(tr("Tap to toggle · long-press for notes and skip"), fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(top = 8.dp))
+                Text("Tap to toggle · long-press for notes and skip", fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(top = 8.dp))
             }
         }
 
-        item { SectionTitle(tr("By weekday")) }
+        item { SectionTitle("By weekday") }
         item { HosCard { WeekdayBars(stats, today, color) } }
 
         if (stats.streaks.isNotEmpty()) {
-            item { SectionTitle(tr("Best streaks")) }
+            item { SectionTitle("Best streaks") }
             item {
                 HosCard {
                     val best = stats.streaks.sortedByDescending { it.last - it.first }.take(5)
@@ -149,11 +147,11 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
         }
 
         if (notes.isNotEmpty()) {
-            item { SectionTitle(tr("Notes")) }
+            item { SectionTitle("Notes") }
             item {
                 HosCard {
                     notes.forEachIndexed { i, e ->
-                        Column(Modifier.fillMaxWidth().clickable(onClickLabel = tr("Edit note")) { entryDay = e.epochDay }.padding(vertical = 8.dp)) {
+                        Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Edit note") { entryDay = e.epochDay }.padding(vertical = 8.dp)) {
                             Text(Dates.relativeDay(e.epochDay), fontSize = 12.sp, color = c.faint)
                             Text(e.notes, fontSize = 14.sp, color = c.text)
                         }
@@ -165,7 +163,7 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
 
         item { SectionTitle("Tasks for this habit", action = "Add", onAction = { nav.navigate(Routes.taskEdit(habitId = h.id)) }) }
         if (tasks.isEmpty()) {
-            item { Text(tr("Break this habit into concrete tasks, e.g. \"Buy running shoes\"."), fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
+            item { Text("Break this habit into concrete tasks, e.g. \"Buy running shoes\".", fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
         }
         tasks.forEach { row ->
             item(key = "t${row.task.id}") {
@@ -199,7 +197,7 @@ private fun ScoreChart(stats: HabitStats, today: Long, days: Int, color: android
     val c = HosTheme.colors
     val values = remember(stats, days) { (days - 1 downTo 0).map { stats.scoreAt(today - it).toFloat() } }
     Canvas(
-        Modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = tr("Strength over the last {0} days, now {1}%", days, (stats.scoreToday * 100).toInt()) },
+        Modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = "Strength over the last $days days, now ${(stats.scoreToday * 100).toInt()}%" },
     ) {
         val w = size.width; val hgt = size.height
         listOf(0f, 0.5f, 1f).forEach { y -> drawLine(c.line, Offset(0f, hgt * (1 - y)), Offset(w, hgt * (1 - y)), 1f) }
@@ -259,7 +257,7 @@ private fun WeekdayBars(stats: HabitStats, today: Long, color: androidx.compose.
     }
     val max = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
     Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().height(110.dp)) {
-        listOf(tr("Mon"), tr("Tue"), tr("Wed"), tr("Thu"), tr("Fri"), tr("Sat"), tr("Sun")).forEachIndexed { i, n ->
+        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEachIndexed { i, n ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("${counts[i]}", fontSize = 10.sp, color = c.faint)
                 Box(Modifier.width(18.dp).height((70f * counts[i] / max).dp.coerceAtLeast(3.dp)).clip(RoundedCornerShape(6.dp)).background(color))

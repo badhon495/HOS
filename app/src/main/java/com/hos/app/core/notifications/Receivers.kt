@@ -1,7 +1,5 @@
 package com.hos.app.core.notifications
 
-import com.hos.app.core.i18n.tr
-
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -40,14 +38,14 @@ class ReminderReceiver : BroadcastReceiver() {
                         val r = app.database.moneyDao().recurring(id) ?: return@launch
                         if (settings.billReminders) {
                             val amount = Money.format(r.amountMinor, settings.currencySymbol, settings.symbolAfter, settings.privacyMode)
-                            Reminders.showSimple(context, Reminders.CH_BILLS, Reminders.billCode(id), tr("Due tomorrow: {0}", r.title.ifBlank { tr("recurring payment") }),
-                                tr("{0} will be recorded tomorrow", amount), MainActivity.OPEN_BUDGET)
+                            Reminders.showSimple(context, Reminders.CH_BILLS, Reminders.billCode(id), "Due tomorrow: ${r.title.ifBlank { "recurring payment" }}",
+                                "$amount will be recorded tomorrow", MainActivity.OPEN_BUDGET)
                         }
                         Reminders.scheduleBill(context, r, r.occurrenceAfter(r.nextMillis))
                     }
                     Reminders.ACTION_REVIEW -> {
-                        Reminders.showSimple(context, Reminders.CH_REVIEW, Reminders.REVIEW_CODE, tr("Your week in review"),
-                            tr("See your spending, habits and tasks for this week"), MainActivity.OPEN_REVIEW)
+                        Reminders.showSimple(context, Reminders.CH_REVIEW, Reminders.REVIEW_CODE, "Your week in review",
+                            "See your spending, habits and tasks for this week", MainActivity.OPEN_REVIEW)
                         Reminders.scheduleReview(context, settings.firstDayOfWeek, settings.weeklyReview)
                     }
                     Reminders.ACTION_TASK_DONE -> {

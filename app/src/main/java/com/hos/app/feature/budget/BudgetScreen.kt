@@ -1,7 +1,5 @@
 package com.hos.app.feature.budget
 
-import com.hos.app.core.i18n.tr
-
 import com.hos.app.ui.appIcon
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -23,6 +21,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,11 +63,12 @@ import com.hos.app.core.database.Debt
 import com.hos.app.core.database.TxnRow
 import com.hos.app.core.database.TxnType
 import com.hos.app.core.database.WalletBalance
+import com.hos.app.core.database.WalletKind
+import com.hos.app.core.database.totalOf
 import com.hos.app.core.datastore.AppSettings
 import com.hos.app.core.money.BudgetMath
 import com.hos.app.core.money.Cycle
 import com.hos.app.core.time.Dates
-import com.hos.app.feature.home.TxnLine
 import com.hos.app.ui.ConfirmDialog
 import com.hos.app.ui.IconBadge
 import com.hos.app.ui.EmptyState
@@ -106,11 +109,20 @@ data class BudgetUiState(
     val isLoaded: Boolean = false,
     val settings: AppSettings = AppSettings(),
     val month: LocalDate = LocalDate.now().withDayOfMonth(1),
+    /** Epoch day shown on the Records tab; null = every day of [month]. */
+    val day: Long? = null,
     val wallets: List<WalletBalance> = emptyList(),
     val records: List<TxnRow> = emptyList(),
     val budgets: List<BudgetProgress> = emptyList(),
     val sixMonths: List<TxnRow> = emptyList(),
 )
+
+/** Current month opens on today, past months on their last day, future months on day 1. */
+fun defaultDay(month: LocalDate, today: Long): Long {
+    val first = month.toEpochDay()
+    val last = month.plusMonths(1).toEpochDay() - 1
+    return today.coerceIn(first, last)
+}
 
 fun cycleMillis(c: Cycle) = Dates.startOfDay(c.startDay) to Dates.startOfDay(c.endDayExclusive)
 
@@ -140,6 +152,7 @@ fun observeBudgetProgress(app: HosApplication, today: Long): Flow<List<BudgetPro
 class BudgetViewModel(private val app: HosApplication) : ViewModel() {
     val today = Dates.today()
     val month = MutableStateFlow(LocalDate.now().withDayOfMonth(1))
+    val day = MutableStateFlow<Long?>(today)
     private val dao = app.database.moneyDao()
 
     private val records = month.flatMapLatest { m ->
@@ -150,13 +163,18 @@ class BudgetViewModel(private val app: HosApplication) : ViewModel() {
     }
 
     val state = combine(
-        combine(app.prefs.settings, month, ::Pair),
+        combine(app.prefs.settings, month, day, ::Triple),
         dao.observeWalletBalances(), records, observeBudgetProgress(app, today), six,
-    ) { (s, m), wallets, recs, budgets, sixRows ->
-        BudgetUiState(true, s, m, wallets.filter { !it.wallet.isArchived }, recs, budgets, sixRows)
+    ) { (s, m, d), wallets, recs, budgets, sixRows ->
+        BudgetUiState(true, s, m, d, wallets.filter { !it.wallet.isArchived }, recs, budgets, sixRows)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BudgetUiState())
 
-    fun shiftMonth(by: Long) { month.value = month.value.plusMonths(by) }
+    fun shiftMonth(by: Long) {
+        val m = month.value.plusMonths(by)
+        month.value = m
+        day.value = defaultDay(m, today)
+    }
+    fun selectDay(d: Long?) { day.value = d }
     fun delete(ids: List<Long>) = app.applicationScope.launch { app.money.deleteTxns(ids) }
 }
 
@@ -176,18 +194,18 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         if (selected.isNotEmpty()) {
-            ScreenHeader(tr("{0} selected", selected.size), onBack = { selected = emptySet() }) {
-                IconAction(HosIcons.Trash, tr("Delete selected"), { confirmDelete = true }, tint = c.terra)
+            ScreenHeader("${selected.size} selected", onBack = { selected = emptySet() }) {
+                IconAction(HosIcons.Trash, "Delete selected", { confirmDelete = true }, tint = c.terra)
             }
         } else {
-            ScreenHeader(tr("Budget")) {
-                IconAction(HosIcons.Search, tr("Search")) { searching = !searching; if (!searching) query = "" }
+            ScreenHeader("Budget") {
+                IconAction(HosIcons.Search, "Search") { searching = !searching; if (!searching) query = "" }
                 IconAction(HosIcons.Wallet, "Wallets") { nav.navigate(Routes.WALLETS) }
                 IconAction(HosIcons.Grid, "Categories") { nav.navigate(Routes.CATEGORIES) }
                 IconAction(HosIcons.Repeat, "Recurring") { nav.navigate(Routes.RECURRING) }
             }
         }
-        Segmented(listOf(tr("Records"), tr("Budgets"), tr("Stats"), tr("Debts")), tab, { tab = it }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        Segmented(listOf("Records", "Budgets", "Stats", "Debts"), tab, { tab = it }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().revealWhenLoaded(s.isLoaded),
@@ -205,13 +223,13 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
     }
     if (tab != 1 && selected.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.BottomEnd) {
-            if (tab == 3) PillButton(tr("New debt"), { debt = Debt(person = "", amountMinor = 0, iOwe = false) }, icon = HosIcons.Plus)
+            if (tab == 3) PillButton("New debt", { debt = Debt(person = "", amountMinor = 0, iOwe = false) }, icon = HosIcons.Plus)
             else PillButton("Record", { nav.navigate(Routes.txn()) }, icon = HosIcons.Plus)
         }
     }
     debt?.let { DebtDialog(app, it, s.wallets) { debt = null } }
     if (confirmDelete) {
-        ConfirmDialog(tr("Delete {0} records?", selected.size), tr("Wallet balances will update."), tr("Delete"), {
+        ConfirmDialog("Delete ${selected.size} records?", "Wallet balances will update.", "Delete", {
             vm.delete(selected.toList()); selected = emptySet()
         }, { confirmDelete = false })
     }
@@ -221,9 +239,115 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
 private fun MonthSwitcher(month: LocalDate, onShift: (Long) -> Unit) {
     val c = HosTheme.colors
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        IconAction(HosIcons.ChevronLeft, tr("Previous month"), { onShift(-1) })
+        IconAction(HosIcons.ChevronLeft, "Previous month", { onShift(-1) })
         Text(Dates.month(month.toEpochDay()), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        IconAction(HosIcons.ChevronRight, tr("Next month"), { onShift(1) })
+        IconAction(HosIcons.ChevronRight, "Next month", { onShift(1) })
+    }
+}
+
+@Composable
+private fun WalletTile(w: WalletBalance, settings: AppSettings) {
+    val c = HosTheme.colors
+    val foreign = w.wallet.currency != "BDT" || w.wallet.rateToMain != 1.0
+    val amount = (if (foreign) w.wallet.currency + " " else "") +
+        com.hos.app.core.money.Money.format(w.balance, if (foreign) "" else settings.currencySymbol, settings.symbolAfter, settings.privacyMode)
+    Column(
+        Modifier.width(132.dp).clip(RoundedCornerShape(16.dp)).background(c.surface).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconBadge(w.wallet.emoji, paletteColor(w.wallet.color), size = 26.dp)
+            Text(w.wallet.name, fontSize = 13.sp, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
+        Column {
+            if (w.wallet.kind == WalletKind.SAVINGS) Text("Savings", fontSize = 10.sp, color = c.sage)
+            Text(
+                amount, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = when { w.wallet.isHidden -> c.faint; w.balance < 0 -> c.terra; else -> c.text },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DayStrip(month: LocalDate, selected: Long?, today: Long, withRecords: Set<Long>, onSelect: (Long?) -> Unit) {
+    val c = HosTheme.colors
+    val first = month.toEpochDay()
+    val days = (first until month.plusMonths(1).toEpochDay()).toList()
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(month, selected) {
+        // Index 0 is the "All" tile, so day d sits at d - first + 1; keep two tiles of context on the left.
+        state.scrollToItem(if (selected == null) 0 else (selected - first - 1).toInt().coerceAtLeast(0))
+    }
+    LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+        item(key = "all") {
+            DayTile("All", "days", selected == null, false, false) { onSelect(null) }
+        }
+        items(days, key = { it }) { d ->
+            val date = LocalDate.ofEpochDay(d)
+            DayTile(
+                date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()),
+                date.dayOfMonth.toString(), d == selected, d == today, d in withRecords,
+            ) { onSelect(d) }
+        }
+    }
+}
+
+@Composable
+private fun DayTile(top: String, main: String, selected: Boolean, isToday: Boolean, dot: Boolean, onClick: () -> Unit) {
+    val c = HosTheme.colors
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.width(48.dp).clip(shape).background(if (selected) c.sage else c.surface)
+            .border(1.dp, if (isToday && !selected) c.sageMid else Color.Transparent, shape)
+            .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick).padding(vertical = 8.dp),
+    ) {
+        Text(top, fontSize = 11.sp, color = if (selected) c.onSage else c.faint, maxLines = 1)
+        Text(main, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (selected) c.onSage else c.text, maxLines = 1)
+        Box(Modifier.padding(top = 3.dp).size(4.dp).clip(CircleShape).background(if (!dot) Color.Transparent else if (selected) c.onSage else c.terra))
+    }
+}
+
+@Composable
+private fun RecordRow(row: TxnRow, settings: AppSettings, modifier: Modifier, selecting: Boolean = false, checked: Boolean = false) {
+    val c = HosTheme.colors
+    val t = row.txn
+    val transfer = t.type == TxnType.TRANSFER
+    val cat = row.catName ?: "Uncategorised"
+    val meta = listOfNotNull(
+        if (!transfer && t.title.isNotBlank()) cat else null,
+        if (transfer) "${row.walletName} → ${row.toWalletName}" else row.walletName,
+        Dates.time(Dates.minuteOfDay(t.epochMillis)),
+    ).joinToString(" · ")
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp)) {
+        when {
+            checked -> Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).clip(CircleShape).background(c.sage)) {
+                Icon(HosIcons.Check, null, tint = c.onSage, modifier = Modifier.size(22.dp))
+            }
+            selecting -> Box(Modifier.size(40.dp).clip(CircleShape).border(2.dp, c.faint, CircleShape))
+            else -> IconBadge(if (transfer) "transfer" else row.catEmoji ?: "other", paletteColor(row.catColor ?: 10), size = 40.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.title.ifBlank { if (transfer) "Transfer" else cat }, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(meta, fontSize = 12.sp, color = c.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        val signed = when (t.type) { TxnType.INCOME -> t.amountMinor; TxnType.EXPENSE -> -t.amountMinor; else -> 0L }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                if (transfer) settings.money(t.amountMinor) else settings.money(signed, signed = true),
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                color = when (t.type) { TxnType.INCOME -> c.sage; TxnType.EXPENSE -> c.terra; else -> c.dim },
+            )
+            if (t.photoPath != null || t.recurringId != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
+                    if (t.recurringId != null) Icon(HosIcons.Repeat, "Recurring", tint = c.faint, modifier = Modifier.size(12.dp))
+                    if (t.photoPath != null) Icon(appIcon("receipt"), "Has receipt", tint = c.faint, modifier = Modifier.size(12.dp))
+                }
+            }
+        }
     }
 }
 
@@ -232,36 +356,69 @@ private fun LazyListScope.recordsTab(
     onQuery: (String) -> Unit, onType: (Int?) -> Unit, onSelect: (Long) -> Unit,
 ) {
     item(key = "wallets") {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
-            items(s.wallets, key = { it.wallet.id }) { w ->
-                val c = HosTheme.colors
-                Column(
-                    Modifier.clip(RoundedCornerShape(22.dp)).background(c.card).border(1.dp, c.line, RoundedCornerShape(22.dp))
-                        .clickable { nav.navigate(Routes.WALLETS) }.padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(appIcon(w.wallet.emoji), null, tint = paletteColor(w.wallet.color), modifier = Modifier.size(14.dp))
-                        Text(" " + w.wallet.name, fontSize = 12.sp, color = c.dim)
-                    }
-                    Text(
-                        (if (w.wallet.currency != "BDT" || w.wallet.rateToMain != 1.0) w.wallet.currency + " " else "") +
-                            com.hos.app.core.money.Money.format(w.balance, "", false, s.settings.privacyMode),
-                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text,
-                    )
+        val c = HosTheme.colors
+        val available = s.wallets.totalOf(WalletKind.LIQUID)
+        val savings = s.wallets.totalOf(WalletKind.SAVINGS)
+        HosCard(Modifier.padding(top = 8.dp), onClick = { nav.navigate(Routes.WALLETS) }, padding = 0.dp) {
+            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Available balance", fontSize = 12.sp, color = c.dim)
+                    Text(s.settings.money(available), fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = if (available < 0) c.terra else c.text)
                 }
+                if (savings != 0L) Column(horizontalAlignment = Alignment.End) {
+                    Text("Savings", fontSize = 12.sp, color = c.dim)
+                    Text(s.settings.money(savings), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.sage)
+                }
+            }
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            ) {
+                items(s.wallets, key = { it.wallet.id }) { w -> WalletTile(w, s.settings) }
             }
         }
     }
-    item(key = "month") { MonthSwitcher(s.month, vm::shiftMonth) }
     item(key = "summary") {
         val c = HosTheme.colors
-        val inc = s.records.filter { it.txn.type == TxnType.INCOME }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
-        val exp = s.records.filter { it.txn.type == TxnType.EXPENSE }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
-        HosCard {
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Summary(tr("Income"), s.settings.money(inc), c.sage)
-                Summary(tr("Expense"), s.settings.money(exp), c.terra)
-                Summary(tr("Net"), s.settings.money(inc - exp, signed = true), c.text)
+        fun List<TxnRow>.sumOf(type: Int) = filter { it.txn.type == type }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
+        val scope = if (s.day == null) s.records else s.records.filter { Dates.dayOf(it.txn.epochMillis) == s.day }
+        val inc = scope.sumOf(TxnType.INCOME)
+        val exp = scope.sumOf(TxnType.EXPENSE)
+        HosCard(Modifier.padding(top = 12.dp), padding = 0.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
+                IconAction(HosIcons.ChevronLeft, "Previous month", { vm.shiftMonth(-1) })
+                Text(Dates.month(s.month.toEpochDay()), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                IconAction(HosIcons.ChevronRight, "Next month", { vm.shiftMonth(1) })
+            }
+            DayStrip(s.month, s.day, vm.today, s.records.mapTo(HashSet()) { Dates.dayOf(it.txn.epochMillis) }, vm::selectDay)
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)) {
+                Row(Modifier.fillMaxWidth()) {
+                    Summary("Income", s.settings.money(inc), c.sage, Modifier.weight(1f))
+                    Summary("Expense", s.settings.money(exp), c.terra, Modifier.weight(1f))
+                    Summary("Net", s.settings.money(inc - exp, signed = true), if (inc - exp < 0) c.terra else c.text, Modifier.weight(1f), end = true)
+                }
+                if (inc + exp > 0) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth().height(6.dp).clip(PillShape).background(c.track)) {
+                        if (inc > 0) Box(Modifier.weight(inc.toFloat()).fillMaxHeight().background(c.sage))
+                        if (inc > 0 && exp > 0) Spacer(Modifier.width(2.dp))
+                        if (exp > 0) Box(Modifier.weight(exp.toFloat()).fillMaxHeight().background(c.terra))
+                    }
+                }
+                if (s.day != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "This month: spent ${s.settings.money(s.records.sumOf(TxnType.EXPENSE))} · earned ${s.settings.money(s.records.sumOf(TxnType.INCOME))}",
+                            fontSize = 12.sp, color = c.faint, modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            "All days ›", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.sage,
+                            modifier = Modifier.clip(PillShape).clickable(role = androidx.compose.ui.semantics.Role.Button) { vm.selectDay(null) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+                }
             }
         }
     }
@@ -270,54 +427,66 @@ private fun LazyListScope.recordsTab(
             val c = HosTheme.colors
             OutlinedTextField(
                 value = query, onValueChange = onQuery, singleLine = true, shape = PillShape,
-                placeholder = { Text(tr("Search title, note, category, #tag"), color = c.faint) },
+                placeholder = { Text("Search title, note, category, #tag", color = c.faint) },
                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.sage, unfocusedBorderColor = c.line, focusedTextColor = c.text, unfocusedTextColor = c.text, focusedContainerColor = c.card, unfocusedContainerColor = c.card),
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
             )
         }
     }
     item(key = "types") {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
-            HosChip(tr("All"), typeFilter == null, { onType(null) })
-            HosChip(tr("Expense"), typeFilter == TxnType.EXPENSE, { onType(TxnType.EXPENSE) })
-            HosChip(tr("Income"), typeFilter == TxnType.INCOME, { onType(TxnType.INCOME) })
-            HosChip(tr("Transfer"), typeFilter == TxnType.TRANSFER, { onType(TxnType.TRANSFER) })
-        }
+        val types = listOf(null, TxnType.EXPENSE, TxnType.INCOME, TxnType.TRANSFER)
+        Segmented(listOf("All", "Expense", "Income", "Transfer"), types.indexOf(typeFilter), { onType(types[it]) }, Modifier.padding(top = 14.dp))
     }
     val q = query.trim().lowercase()
     val rows = s.records.filter { r ->
-        (typeFilter == null || r.txn.type == typeFilter) &&
+        (s.day == null || q.isNotEmpty() || Dates.dayOf(r.txn.epochMillis) == s.day) &&
+            (typeFilter == null || r.txn.type == typeFilter) &&
             (q.isEmpty() || listOf(r.txn.title, r.txn.note, r.catName ?: "", r.txn.tags, r.walletName).any { it.lowercase().contains(q.removePrefix("#")) })
     }
     if (rows.isEmpty()) {
-        item(key = "empty") { EmptyState("receipt", tr("No records"), tr("Tap Record to add income, an expense or a transfer.")) }
+        item(key = "empty") {
+            if (s.day != null && q.isEmpty()) EmptyState("receipt", "Nothing recorded", "${Dates.relativeDay(s.day)} has no records. Tap Record to add one, or pick another day.")
+            else EmptyState("receipt", "No records", "Tap Record to add income, an expense or a transfer.")
+        }
     }
+    val open = { r: TxnRow -> if (selected.isNotEmpty()) onSelect(r.txn.id) else nav.navigate(Routes.txn(id = r.txn.id)) }
+    // One day selected: the summary card already names the day, so the list needs no day headers.
+    val showHeaders = s.day == null || q.isNotEmpty()
     rows.groupBy { Dates.dayOf(it.txn.epochMillis) }.forEach { (day, dayRows) ->
-        item(key = "d$day") {
+        if (showHeaders) item(key = "d$day") {
             val c = HosTheme.colors
             val net = dayRows.sumOf { r -> when (r.txn.type) { TxnType.INCOME -> r.txn.amountMinor; TxnType.EXPENSE -> -r.txn.amountMinor; else -> 0L } }
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp, start = 4.dp, end = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 18.dp, bottom = 8.dp)) {
                 Text(Dates.relativeDay(day), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.dim, modifier = Modifier.weight(1f))
                 Text(s.settings.money(net, signed = true), fontSize = 13.sp, color = c.faint)
             }
-        }
-        items(dayRows, key = { it.txn.id }) { r ->
+        } else item(key = "gap$day") { Spacer(Modifier.height(12.dp)) }
+        itemsIndexed(dayRows, key = { _, r -> r.txn.id }) { i, r ->
             val c = HosTheme.colors
-            Box(
-                Modifier.clip(ListRowShape).background(if (r.txn.id in selected) c.sageSoft else c.card)
-                    .tapAndHold(onClick = { if (selected.isNotEmpty()) onSelect(r.txn.id) else nav.navigate(Routes.txn(id = r.txn.id)) }, onLongClick = { onSelect(r.txn.id) })
-                    .padding(horizontal = 10.dp, vertical = 2.dp),
-            ) {
-                TxnLine(r, s.settings) { if (selected.isNotEmpty()) onSelect(r.txn.id) else nav.navigate(Routes.txn(id = r.txn.id)) }
+            val shape = RoundedCornerShape(
+                topStart = if (i == 0) 22.dp else 0.dp, topEnd = if (i == 0) 22.dp else 0.dp,
+                bottomStart = if (i == dayRows.lastIndex) 22.dp else 0.dp, bottomEnd = if (i == dayRows.lastIndex) 22.dp else 0.dp,
+            )
+            val checked = r.txn.id in selected
+            val prevChecked = i > 0 && dayRows[i - 1].txn.id in selected
+            Column(Modifier.fillMaxWidth().clip(shape).background(c.card).padding(horizontal = 4.dp, vertical = if (selected.isEmpty()) 0.dp else 2.dp)) {
+                if (i > 0 && !checked && !prevChecked) Box(Modifier.padding(start = 66.dp, end = 12.dp).fillMaxWidth().height(1.dp).background(c.line.copy(alpha = 0.35f)))
+                val hl = RoundedCornerShape(18.dp)
+                RecordRow(
+                    r, s.settings, Modifier.clip(hl)
+                        .then(if (checked) Modifier.background(c.sage.copy(alpha = 0.22f)).border(2.dp, c.sage, hl) else Modifier)
+                        .tapAndHold(onClick = { open(r) }, onLongClick = { onSelect(r.txn.id) })
+                        .semantics { this.selected = checked },
+                    selecting = selected.isNotEmpty(), checked = checked,
+                )
             }
-            Spacer(Modifier.height(4.dp))
         }
     }
 }
 
 @Composable
-private fun Summary(label: String, value: String, color: Color) {
-    Column {
+private fun Summary(label: String, value: String, color: Color, modifier: Modifier = Modifier, end: Boolean = false) {
+    Column(modifier, horizontalAlignment = if (end) Alignment.End else Alignment.Start) {
         Text(label, fontSize = 12.sp, color = HosTheme.colors.dim)
         Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = color)
     }
@@ -329,12 +498,12 @@ private fun LazyListScope.budgetsTab(s: BudgetUiState, nav: NavController) {
     }
     val active = s.budgets.filter { !it.budget.isArchived }
     if (active.isEmpty()) {
-        item(key = "empty") { EmptyState("savings", tr("No budgets yet"), tr("Set a monthly limit for food, or save toward a trip.")) }
+        item(key = "empty") { EmptyState("savings", "No budgets yet", "Set a monthly limit for food, or save toward a trip.") }
     }
     items(active, key = { it.budget.id }) { p -> BudgetCard(p, s.settings, Modifier.padding(bottom = 10.dp)) { nav.navigate(Routes.budgetDetail(p.budget.id)) } }
     val archived = s.budgets.filter { it.budget.isArchived }
     if (archived.isNotEmpty()) {
-        item(key = "archTitle") { SectionTitle(tr("Archived")) }
+        item(key = "archTitle") { SectionTitle("Archived") }
         items(archived, key = { "a${it.budget.id}" }) { p -> BudgetCard(p, s.settings, Modifier.padding(bottom = 10.dp)) { nav.navigate(Routes.budgetDetail(p.budget.id)) } }
     }
 }
@@ -359,9 +528,9 @@ fun BudgetCard(p: BudgetProgress, settings: AppSettings, modifier: Modifier = Mo
         Spacer(Modifier.height(10.dp))
         ProgressBar(frac, color = if (over) c.terra else if (saving) c.sage else c.sageMid)
         Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text(tr("{0} of {1}", settings.money(p.total), settings.money(b.targetMinor)), fontSize = 12.sp, color = c.dim, modifier = Modifier.weight(1f))
-            if (!saving && p.cycle != null && !over) Text(tr("{0}/day left", settings.money(p.safePerDay)), fontSize = 12.sp, color = c.sage)
-            if (over) Text(tr("Over by {0}", settings.money(p.total - b.targetMinor)), fontSize = 12.sp, color = c.terra)
+            Text("${settings.money(p.total)} of ${settings.money(b.targetMinor)}", fontSize = 12.sp, color = c.dim, modifier = Modifier.weight(1f))
+            if (!saving && p.cycle != null && !over) Text("${settings.money(p.safePerDay)}/day left", fontSize = 12.sp, color = c.sage)
+            if (over) Text("Over by ${settings.money(p.total - b.targetMinor)}", fontSize = 12.sp, color = c.terra)
         }
     }
 }
@@ -370,15 +539,15 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
     item(key = "month") { MonthSwitcher(s.month, vm::shiftMonth) }
     val expenses = s.records.filter { it.txn.type == TxnType.EXPENSE }
     val byCat = expenses.groupBy { it.txn.categoryId }.map { (_, rows) ->
-        Triple(rows.first().catName ?: tr("Uncategorised"), rows.first().catEmoji ?: "other", rows.first().catColor ?: 10) to
+        Triple(rows.first().catName ?: "Uncategorised", rows.first().catEmoji ?: "other", rows.first().catColor ?: 10) to
             rows.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
     }.sortedByDescending { it.second }
     val total = byCat.sumOf { it.second }
     item(key = "donut") {
         HosCard {
-            Text(tr("Spending by category"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HosTheme.colors.text)
+            Text("Spending by category", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HosTheme.colors.text)
             Spacer(Modifier.height(12.dp))
-            if (total == 0L) Text(tr("No expenses this month."), color = HosTheme.colors.faint, fontSize = 13.sp)
+            if (total == 0L) Text("No expenses this month.", color = HosTheme.colors.faint, fontSize = 13.sp)
             else Donut(byCat.map { paletteColor(it.first.third) to it.second }, s.settings.money(total))
             byCat.forEach { (cat, amount) ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
@@ -396,7 +565,7 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
         val perDay = LongArray(days)
         expenses.forEach { val d = (Dates.dayOf(it.txn.epochMillis) - start).toInt(); if (d in 0 until days) perDay[d] += (it.txn.amountMinor * it.walletRate).roundToLong() }
         HosCard(Modifier.padding(top = 12.dp)) {
-            Text(tr("Daily spending"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HosTheme.colors.text)
+            Text("Daily spending", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HosTheme.colors.text)
             Spacer(Modifier.height(12.dp))
             Bars(perDay.map { listOf(HosTheme.colors.terra to it) }, height = 100)
         }
@@ -411,7 +580,7 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
             listOf(HosTheme.colors.sage to inc, HosTheme.colors.terra to exp)
         }
         HosCard(Modifier.padding(top = 12.dp)) {
-            Text(tr("Income vs expense · 6 months"), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HosTheme.colors.text)
+            Text("Income vs expense · 6 months", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HosTheme.colors.text)
             Spacer(Modifier.height(12.dp))
             Bars(data, height = 120, labels = months.map { it.month.name.take(3).lowercase().replaceFirstChar(Char::uppercase) })
         }
@@ -422,7 +591,7 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
 private fun Donut(slices: List<Pair<Color, Long>>, center: String) {
     val c = HosTheme.colors
     val total = slices.sumOf { it.second }.toFloat()
-    Box(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = tr("Spending total {0}", center) }, contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(170.dp).semantics { contentDescription = "Spending total $center" }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(160.dp)) {
             val stroke = 26.dp.toPx()
             var start = -90f

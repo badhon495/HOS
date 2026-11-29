@@ -1,7 +1,5 @@
 package com.hos.app
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -251,8 +249,8 @@ private fun LockScreen(onUnlock: () -> Unit) {
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(Icons.Filled.Lock, null, tint = colors.sage, modifier = Modifier.size(48.dp))
-        Text(tr("HOS is locked"), color = colors.text, fontSize = 20.sp, modifier = Modifier.padding(top = 16.dp, bottom = 24.dp))
-        PillButton(tr("Unlock"), onUnlock)
+        Text("HOS is locked", color = colors.text, fontSize = 20.sp, modifier = Modifier.padding(top = 16.dp, bottom = 24.dp))
+        PillButton("Unlock", onUnlock)
     }
 }
 

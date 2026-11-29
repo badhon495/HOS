@@ -1,7 +1,5 @@
 package com.hos.app.feature.habits
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -53,7 +51,7 @@ import kotlinx.coroutines.launch
 
 private val weekdayNames = listOf("M", "T", "W", "T", "F", "S", "S")
 
-private enum class FreqPreset(val label: String) { DAILY(tr("Every day")), PER_WEEK(tr("Times per week")), PER_MONTH(tr("Times per month")), EVERY_N(tr("Every N days")), CUSTOM(tr("X times in Y days")) }
+private enum class FreqPreset(val label: String) { DAILY("Every day"), PER_WEEK("Times per week"), PER_MONTH("Times per month"), EVERY_N("Every N days"), CUSTOM("X times in Y days") }
 
 @Composable
 fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack: () -> Unit) {
@@ -102,30 +100,30 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
     val valid = h.name.isNotBlank() && h.goalId != 0L && (h.kind == HabitKind.YES_NO || (targetText.toDoubleOrNull() ?: 0.0) > 0)
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
-        ScreenHeader(if (id == 0L) tr("New habit") else tr("Edit habit"), onBack = onBack) {
-            if (id != 0L) IconAction(HosIcons.Trash, tr("Delete"), { dialog = "delete" }, tint = c.terra)
+        ScreenHeader(if (id == 0L) "New habit" else "Edit habit", onBack = onBack) {
+            if (id != 0L) IconAction(HosIcons.Trash, "Delete", { dialog = "delete" }, tint = c.terra)
         }
         if (!loaded) return@Column
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             val goal = goals.firstOrNull { it.id == h.goalId }
             HosCard(padding = 8.dp) {
-                ValueRow(tr("Life goal"), goal?.title ?: tr("Choose…"), { dialog = "goal" }, HosIcons.Target)
+                ValueRow("Life goal", goal?.title ?: "Choose…", { dialog = "goal" }, HosIcons.Target)
             }
-            HosTextField(h.name, { h = h.copy(name = it) }, tr("Habit name, e.g. Walk 30 minutes"))
-            HosTextField(h.question, { h = h.copy(question = it) }, tr("Question for reminders, e.g. Did you walk today?"))
+            HosTextField(h.name, { h = h.copy(name = it) }, "Habit name, e.g. Walk 30 minutes")
+            HosTextField(h.question, { h = h.copy(question = it) }, "Question for reminders, e.g. Did you walk today?")
 
-            SectionTitle(tr("Type"))
-            Segmented(listOf(tr("Yes / No"), tr("Measurable")), h.kind, { h = h.copy(kind = it) })
+            SectionTitle("Type")
+            Segmented(listOf("Yes / No", "Measurable"), h.kind, { h = h.copy(kind = it) })
             if (h.kind == HabitKind.NUMERICAL) {
                 Spacer(Modifier.height(8.dp))
-                Segmented(listOf(tr("At least"), tr("At most")), h.targetType, { h = h.copy(targetType = it) })
+                Segmented(listOf("At least", "At most"), h.targetType, { h = h.copy(targetType = it) })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { HosTextField(targetText, { targetText = it.filter { ch -> ch.isDigit() || ch == '.' } }, tr("Target"), keyboardType = KeyboardType.Decimal) }
-                    Column(Modifier.weight(1f)) { HosTextField(h.unit, { h = h.copy(unit = it) }, tr("Unit, e.g. pages")) }
+                    Column(Modifier.weight(1f)) { HosTextField(targetText, { targetText = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Target", keyboardType = KeyboardType.Decimal) }
+                    Column(Modifier.weight(1f)) { HosTextField(h.unit, { h = h.copy(unit = it) }, "Unit, e.g. pages") }
                 }
             }
 
-            SectionTitle(tr("How often"))
+            SectionTitle("How often")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FreqPreset.entries.chunked(3).forEach { row ->
@@ -134,30 +132,30 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                 }
             }
             when (preset) {
-                FreqPreset.PER_WEEK, FreqPreset.PER_MONTH -> HosTextField(numText, { numText = it.filter(Char::isDigit).take(2) }, tr("How many times"), keyboardType = KeyboardType.Number)
-                FreqPreset.EVERY_N -> HosTextField(denText, { denText = it.filter(Char::isDigit).take(3) }, tr("Every how many days"), keyboardType = KeyboardType.Number)
+                FreqPreset.PER_WEEK, FreqPreset.PER_MONTH -> HosTextField(numText, { numText = it.filter(Char::isDigit).take(2) }, "How many times", keyboardType = KeyboardType.Number)
+                FreqPreset.EVERY_N -> HosTextField(denText, { denText = it.filter(Char::isDigit).take(3) }, "Every how many days", keyboardType = KeyboardType.Number)
                 FreqPreset.CUSTOM -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) { HosTextField(numText, { numText = it.filter(Char::isDigit).take(3) }, tr("Times"), keyboardType = KeyboardType.Number) }
-                    Column(Modifier.weight(1f)) { HosTextField(denText, { denText = it.filter(Char::isDigit).take(3) }, tr("In days"), keyboardType = KeyboardType.Number) }
+                    Column(Modifier.weight(1f)) { HosTextField(numText, { numText = it.filter(Char::isDigit).take(3) }, "Times", keyboardType = KeyboardType.Number) }
+                    Column(Modifier.weight(1f)) { HosTextField(denText, { denText = it.filter(Char::isDigit).take(3) }, "In days", keyboardType = KeyboardType.Number) }
                 }
                 else -> {}
             }
             val (fn, fd) = frequency()
             Text(HabitMath.frequencyLabel(fn, fd), color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
 
-            SectionTitle(tr("Priority"))
+            SectionTitle("Priority")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(tr("High"), tr("Medium"), tr("Low"), tr("Lowest")).forEachIndexed { i, l -> HosChip(l, h.priority == i + 1, { h = h.copy(priority = i + 1) }) }
+                listOf("High", "Medium", "Low", "Lowest").forEachIndexed { i, l -> HosChip(l, h.priority == i + 1, { h = h.copy(priority = i + 1) }) }
             }
 
-            SectionTitle(tr("Colour"))
+            SectionTitle("Colour")
             ColorPicker(h.color) { h = h.copy(color = it) }
 
-            SectionTitle(tr("Reminder"))
+            SectionTitle("Reminder")
             HosCard(padding = 8.dp) {
-                SwitchRow(tr("Remind me"), h.reminderMinute != null, { if (it) askNotifications(); h = h.copy(reminderMinute = if (it) 8 * 60 else null) })
+                SwitchRow("Remind me", h.reminderMinute != null, { if (it) askNotifications(); h = h.copy(reminderMinute = if (it) 8 * 60 else null) })
                 if (h.reminderMinute != null) {
-                    ValueRow(tr("Time"), Dates.time(h.reminderMinute!!), { dialog = "time" }, HosIcons.Bell)
+                    ValueRow("Time", Dates.time(h.reminderMinute!!), { dialog = "time" }, HosIcons.Bell)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(4.dp)) {
                         weekdayNames.forEachIndexed { i, n ->
                             val bit = 1 shl i
@@ -166,10 +164,10 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                     }
                 }
             }
-            if (id != 0L) SwitchRow(tr("Archived"), h.isArchived, { h = h.copy(isArchived = it) }, tr("Hidden from lists, history kept"))
+            if (id != 0L) SwitchRow("Archived", h.isArchived, { h = h.copy(isArchived = it) }, "Hidden from lists, history kept")
             Spacer(Modifier.height(24.dp))
         }
-        PillButton(tr("Save"), {
+        PillButton("Save", {
             val (n, d) = frequency()
             val habit = h.copy(name = h.name.trim(), question = h.question.trim(), freqNum = n, freqDen = d, targetValue = targetText.toDoubleOrNull() ?: 0.0)
             app.applicationScope.launch { app.habits.saveHabit(habit) }
@@ -180,10 +178,10 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
     when (dialog) {
         "goal" -> {
             val active = goals.filter { !it.isArchived }
-            ChoiceDialog(tr("Life goal"), active.map { it.title }, active.indexOfFirst { it.id == h.goalId }, { h = h.copy(goalId = active[it].id) }, { dialog = null })
+            ChoiceDialog("Life goal", active.map { it.title }, active.indexOfFirst { it.id == h.goalId }, { h = h.copy(goalId = active[it].id) }, { dialog = null })
         }
         "time" -> MinutePickerDialog(h.reminderMinute ?: 480, { h = h.copy(reminderMinute = it) }, { dialog = null })
-        "delete" -> ConfirmDialog(tr("Delete habit?"), tr("All its history is deleted. Linked tasks are kept but unlinked. Archive instead to keep history."), tr("Delete"), {
+        "delete" -> ConfirmDialog("Delete habit?", "All its history is deleted. Linked tasks are kept but unlinked. Archive instead to keep history.", "Delete", {
             app.applicationScope.launch { app.habits.deleteHabit(h) }
             onBack()
         }, { dialog = null })

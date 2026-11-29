@@ -1,7 +1,5 @@
 package com.hos.app.core.time
 
-import com.hos.app.core.i18n.tr
-
 import com.hos.app.core.database.PeriodUnit
 import java.time.Instant
 import java.time.LocalDate
@@ -10,7 +8,6 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
-import com.hos.app.core.i18n.I18n
 import java.util.Locale
 
 object Dates {
@@ -35,34 +32,29 @@ object Dates {
         }.toEpochDay()
     }
 
-    private val dayFmt get() = DateTimeFormatter.ofPattern("EEE, d MMM", I18n.locale)
-    private val dayYearFmt get() = DateTimeFormatter.ofPattern("d MMM yyyy", I18n.locale)
-    private val monthFmt get() = DateTimeFormatter.ofPattern("MMMM yyyy", I18n.locale)
+    private val dayFmt = DateTimeFormatter.ofPattern("EEE, d MMM", Locale.US)
+    private val dayYearFmt = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.US)
+    private val monthFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
 
     fun relativeDay(day: Long): String {
         val t = today()
         return when (day) {
-            t -> tr("Today")
-            t + 1 -> tr("Tomorrow")
-            t - 1 -> tr("Yesterday")
+            t -> "Today"
+            t + 1 -> "Tomorrow"
+            t - 1 -> "Yesterday"
             else -> if (date(day).year == LocalDate.now().year) dayFmt.format(date(day)) else dayYearFmt.format(date(day))
         }
     }
 
     fun shortDate(day: Long): String = dayYearFmt.format(date(day))
     fun month(day: Long): String = monthFmt.format(date(day))
-    fun weekdayLetter(day: Long): String = date(day).dayOfWeek.getDisplayName(TextStyle.NARROW, I18n.locale)
+    fun weekdayLetter(day: Long): String = date(day).dayOfWeek.getDisplayName(TextStyle.NARROW, Locale.US)
     fun time(minute: Int): String = "%d:%02d %s".format(
         ((minute / 60) + 11) % 12 + 1, minute % 60, if (minute < 720) "AM" else "PM",
     )
 
     fun unitName(unit: Int, every: Int): String {
-        val (one, many) = when (unit) {
-            PeriodUnit.DAY -> "Every day" to "Every {0} days"
-            PeriodUnit.WEEK -> "Every week" to "Every {0} weeks"
-            PeriodUnit.MONTH -> "Every month" to "Every {0} months"
-            else -> "Every year" to "Every {0} years"
-        }
-        return if (every == 1) tr(one) else tr(many, every)
+        val base = when (unit) { PeriodUnit.DAY -> "day"; PeriodUnit.WEEK -> "week"; PeriodUnit.MONTH -> "month"; else -> "year" }
+        return if (every == 1) "Every $base" else "Every $every ${base}s"
     }
 }

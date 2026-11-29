@@ -1,7 +1,5 @@
 package com.hos.app.feature.habits
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,7 +61,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class HabitSort(val label: String) { PRIORITY(tr("Priority")), NAME(tr("Name")), SCORE(tr("Strength")), STATUS(tr("Not done first")) }
+enum class HabitSort(val label: String) { PRIORITY("Priority"), NAME("Name"), SCORE("Strength"), STATUS("Not done first") }
 
 @Immutable
 data class HabitsUiState(
@@ -118,14 +116,14 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
     }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        ScreenHeader(tr("Habits"), subtitle = if (s.showArchived) tr("Archived") else tr("{0} of {1} done today", s.habits.count { it.doneToday }, s.habits.count { it.dueToday })) {
+        ScreenHeader("Habits", subtitle = if (s.showArchived) "Archived" else "${s.habits.count { it.doneToday }} of ${s.habits.count { it.dueToday }} done today") {
             IconAction(HosIcons.Target, "Life goals") { nav.navigate(Routes.GOALS) }
-            IconAction(HosIcons.Chart, tr("Sort")) { sortDialog = true }
-            IconAction(HosIcons.Plus, tr("New habit")) { newHabit() }
+            IconAction(HosIcons.Chart, "Sort") { sortDialog = true }
+            IconAction(HosIcons.Plus, "New habit") { newHabit() }
         }
         if (s.goals.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-                item(key = "all") { HosChip(tr("All"), s.goalFilter == null, { vm.setGoal(null) }) }
+                item(key = "all") { HosChip("All", s.goalFilter == null, { vm.setGoal(null) }) }
                 items(s.goals, key = { it.id }) { g -> HosChip(g.title, s.goalFilter == g.id, { vm.setGoal(g.id) }, color = paletteColor(g.color), icon = g.emoji) }
             }
         }
@@ -137,22 +135,22 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
             if (s.goals.isEmpty() && !s.showArchived) {
                 item(key = "noGoals") {
                     EmptyState(
-                        "target", tr("Start with a life goal"),
-                        tr("Every habit serves a goal — health, family, career, faith. Create one, then add the habits that move you toward it."),
+                        "target", "Start with a life goal",
+                        "Every habit serves a goal — health, family, career, faith. Create one, then add the habits that move you toward it.",
                         action = "Create life goal", onAction = { nav.navigate(Routes.goalEdit(thenHabit = true)) },
                     )
                 }
             } else if (s.habits.isEmpty()) {
                 item(key = "noHabits") {
-                    EmptyState("growth", if (s.showArchived) tr("No archived habits") else tr("No habits here yet"), tr("Small, repeatable actions add up."),
-                        action = if (s.showArchived) null else tr("New habit"), onAction = ::newHabit)
+                    EmptyState("growth", if (s.showArchived) "No archived habits" else "No habits here yet", "Small, repeatable actions add up.",
+                        action = if (s.showArchived) null else "New habit", onAction = ::newHabit)
                 }
             } else {
                 item(key = "dayHeader") {
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp, end = 14.dp), horizontalArrangement = Arrangement.End) {
                         days.forEach { d ->
                             Text(
-                                if (d == vm.today) tr("Today") else Dates.weekdayLetter(d) + "\n" + Dates.date(d).dayOfMonth,
+                                if (d == vm.today) "Today" else Dates.weekdayLetter(d) + "\n" + Dates.date(d).dayOfMonth,
                                 fontSize = 10.sp, lineHeight = 12.sp, color = if (d == vm.today) c.text else c.faint, textAlign = TextAlign.Center,
                                 fontWeight = if (d == vm.today) FontWeight.SemiBold else FontWeight.Normal,
                                 modifier = Modifier.width(38.dp),
@@ -168,11 +166,11 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(ListRowShape).background(c.card)
                         .clickable { nav.navigate(Routes.habitDetail(st.habit.id)) }.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                 ) {
-                    ProgressRing(st.scoreToday.toFloat(), size = 34.dp, stroke = 4.dp, color = paletteColor(st.habit.color), label = tr("Strength {0}%", (st.scoreToday * 100).toInt()))
+                    ProgressRing(st.scoreToday.toFloat(), size = 34.dp, stroke = 4.dp, color = paletteColor(st.habit.color), label = "Strength ${(st.scoreToday * 100).toInt()}%")
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(st.habit.name, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        HabitMeta(listOfNotNull(HabitMath.frequencyLabel(st.habit.freqNum, st.habit.freqDen), st.currentStreak.takeIf { it > 1 }?.let { tr("{0}-day streak", it) }).joinToString(" · "))
+                        HabitMeta(listOfNotNull(HabitMath.frequencyLabel(st.habit.freqNum, st.habit.freqDen), st.currentStreak.takeIf { it > 1 }?.let { "$it-day streak" }).joinToString(" · "))
                     }
                     days.forEach { d ->
                         Box(Modifier.width(38.dp), contentAlignment = Alignment.Center) {
@@ -183,7 +181,7 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
             }
             item(key = "archivedToggle") {
                 Text(
-                    if (s.showArchived) tr("Show active habits") else tr("Show archived"),
+                    if (s.showArchived) "Show active habits" else "Show archived",
                     color = c.sage, fontSize = 13.sp,
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp).clip(ListRowShape).clickable { vm.toggleArchived() }.padding(12.dp),
                     textAlign = TextAlign.Center,
@@ -196,6 +194,6 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
         EntryDialog(st, d, s.settings.skipEnabled, onSave = { v, n -> vm.setEntry(st.habit.id, d, v, n) }, onDismiss = { entry = null })
     }
     if (sortDialog) {
-        ChoiceDialog(tr("Sort habits"), HabitSort.entries.map { it.label }, s.sort.ordinal, { vm.setSort(HabitSort.entries[it]) }, { sortDialog = false })
+        ChoiceDialog("Sort habits", HabitSort.entries.map { it.label }, s.sort.ordinal, { vm.setSort(HabitSort.entries[it]) }, { sortDialog = false })
     }
 }

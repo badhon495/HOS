@@ -1,7 +1,5 @@
 package com.hos.app.core.notifications
 
-import com.hos.app.core.i18n.tr
-
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -53,11 +51,11 @@ object Reminders {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannels(
             listOf(
-                NotificationChannel(CH_HABITS, tr("Habit reminders"), NotificationManager.IMPORTANCE_DEFAULT),
-                NotificationChannel(CH_TASKS, tr("Task reminders"), NotificationManager.IMPORTANCE_HIGH),
-                NotificationChannel(CH_BUDGET, tr("Budget alerts"), NotificationManager.IMPORTANCE_DEFAULT),
-                NotificationChannel(CH_BILLS, tr("Bill reminders"), NotificationManager.IMPORTANCE_DEFAULT),
-                NotificationChannel(CH_REVIEW, tr("Weekly review"), NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CH_HABITS, "Habit reminders", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_TASKS, "Task reminders", NotificationManager.IMPORTANCE_HIGH),
+                NotificationChannel(CH_BUDGET, "Budget alerts", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_BILLS, "Bill reminders", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_REVIEW, "Weekly review", NotificationManager.IMPORTANCE_LOW),
             ),
         )
     }
@@ -162,11 +160,11 @@ object Reminders {
         val b = NotificationCompat.Builder(context, CH_HABITS)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle(h.name)
-            .setContentText(h.question.ifBlank { tr("Time for {0}", h.name) })
+            .setContentText(h.question.ifBlank { "Time for ${h.name}" })
             .setContentIntent(openApp(context, MainActivity.OPEN_HABITS))
             .setAutoCancel(true)
         if (h.kind == HabitKind.YES_NO) {
-            b.addAction(0, tr("Done"), receiverIntent(context, ACTION_HABIT_DONE, h.id, habitCode(h.id) + 5))
+            b.addAction(0, "Done", receiverIntent(context, ACTION_HABIT_DONE, h.id, habitCode(h.id) + 5))
         }
         NotificationManagerCompat.from(context).notify(habitCode(h.id), b.build())
     }
@@ -177,9 +175,9 @@ object Reminders {
         val n = NotificationCompat.Builder(context, CH_TASKS)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle(t.title)
-            .setContentText(t.notes.ifBlank { tr("Task reminder") })
+            .setContentText(t.notes.ifBlank { "Task reminder" })
             .setContentIntent(openApp(context, MainActivity.OPEN_TASKS))
-            .addAction(0, tr("Complete"), receiverIntent(context, ACTION_TASK_DONE, t.id, taskCode(t.id) + 5))
+            .addAction(0, "Complete", receiverIntent(context, ACTION_TASK_DONE, t.id, taskCode(t.id) + 5))
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(taskCode(t.id), n)

@@ -1,7 +1,5 @@
 package com.hos.app.core.shortcuts
 
-import com.hos.app.core.i18n.tr
-
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Intent
@@ -9,7 +7,7 @@ import android.os.Build
 import android.service.quicksettings.TileService
 import com.hos.app.MainActivity
 
-/** Quick Settings tile: opens the expense editor, like the tr("Add expense") launcher shortcut. */
+/** Quick Settings tile: opens the expense editor, like the "Add expense" launcher shortcut. */
 class QuickSpendTile : TileService() {
     @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {

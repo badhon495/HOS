@@ -1,7 +1,5 @@
 package com.hos.app.core.database
 
-import com.hos.app.core.i18n.tr
-
 import android.content.Context
 import com.hos.app.core.datastore.PrefsRepository
 import com.hos.app.core.habits.HabitMath
@@ -51,10 +49,10 @@ class MoneyRepository(
     private fun debtTxn(d: Debt, walletId: Long, settling: Boolean): Txn {
         val incoming = d.iOwe != settling // borrowing, or being paid back
         val title = when {
-            !settling && d.iOwe -> tr("Borrowed from {0}", d.person)
-            !settling -> tr("Lent to {0}", d.person)
-            d.iOwe -> tr("Paid back {0}", d.person)
-            else -> tr("{0} paid back", d.person)
+            !settling && d.iOwe -> "Borrowed from ${d.person}"
+            !settling -> "Lent to ${d.person}"
+            d.iOwe -> "Paid back ${d.person}"
+            else -> "${d.person} paid back"
         }
         return Txn(type = if (incoming) TxnType.INCOME else TxnType.EXPENSE, amountMinor = d.amountMinor, walletId = walletId,
             title = title, tags = "debt", epochMillis = System.currentTimeMillis())
@@ -104,8 +102,8 @@ class MoneyRepository(
             if (level > sent) {
                 if (s.budgetAlerts) {
                     val left = Money.format(b.targetMinor - spent, s.currencySymbol, s.symbolAfter)
-                    val (title, text) = if (level == 2) tr("{0}: over budget", b.name) to tr("Spent {0} of {1}", Money.format(spent, s.currencySymbol, s.symbolAfter), Money.format(b.targetMinor, s.currencySymbol, s.symbolAfter))
-                    else tr("{0}: {1}% used", b.name, b.alertPercent) to tr("{0} left this cycle", left)
+                    val (title, text) = if (level == 2) "${b.name}: over budget" to "Spent ${Money.format(spent, s.currencySymbol, s.symbolAfter)} of ${Money.format(b.targetMinor, s.currencySymbol, s.symbolAfter)}"
+                    else "${b.name}: ${b.alertPercent}% used" to "$left left this cycle"
                     Reminders.showBudget(context, b.id, title, text)
                 }
                 dao.upsertBudget(b.copy(lastAlertLevel = level, lastAlertCycleStart = cycle.startDay))
@@ -266,7 +264,7 @@ class TaskRepository(private val context: Context, val dao: TaskDao) {
         }.getOrNull()
 
         /**
-         * tr("Pay rent every month 1/12 9am !1 #home") → title, P1, due, time, repeat, tag.
+         * "Pay rent every month 1/12 9am !1 #home" → title, P1, due, time, repeat, tag.
          * Understands today/tomorrow, weekdays, next <weekday|week|month>, in N days/weeks/months,
          * 25/12, dec 25, 3pm, 15:30, at 5pm, daily/weekly/monthly/yearly, every [N] <unit|weekday>.
          */

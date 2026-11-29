@@ -22,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.hos.app.feature.budget.defaultDay
 
 class CoreLogicTest {
 
@@ -198,5 +199,13 @@ class CoreLogicTest {
         val fromDone = TaskRepository.nextOccurrence(t.copy(repeatFromCompletion = true), today = 103)!!
         assertEquals(110L, fromDone.dueEpochDay)
         assertNull(TaskRepository.nextOccurrence(t.copy(repeatUnit = null), 103))
+    }
+
+    @Test
+    fun budgetMonthOpensOnTodayLastOrFirstDay() {
+        val today = LocalDate.of(2026, 11, 29).toEpochDay()
+        assertEquals(today, defaultDay(LocalDate.of(2026, 11, 1), today))
+        assertEquals(LocalDate.of(2026, 10, 31).toEpochDay(), defaultDay(LocalDate.of(2026, 10, 1), today))
+        assertEquals(LocalDate.of(2026, 12, 1).toEpochDay(), defaultDay(LocalDate.of(2026, 12, 1), today))
     }
 }

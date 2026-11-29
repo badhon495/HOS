@@ -1,7 +1,5 @@
 package com.hos.app.feature.onboarding
 
-import com.hos.app.core.i18n.tr
-
 import com.hos.app.ui.IconBadge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -59,7 +57,7 @@ fun OnboardingScreen(app: HosApplication) {
     val settings by app.prefs.settings.collectAsStateWithLifecycle(AppSettings())
     val pager = rememberPagerState { 3 }
     var symbol by remember { mutableStateOf("৳") }
-    var walletName by remember { mutableStateOf(tr("Cash")) }
+    var walletName by remember { mutableStateOf("Cash") }
     var balance by remember { mutableStateOf("") }
     var goalTitle by remember { mutableStateOf("") }
     var goalWhy by remember { mutableStateOf("") }
@@ -69,7 +67,7 @@ fun OnboardingScreen(app: HosApplication) {
         val money = app.database.moneyDao()
         app.prefs.set(Keys.currencySymbol, symbol.ifBlank { "৳" })
         if (money.walletCount() == 0) {
-            money.upsertWallet(Wallet(name = walletName.ifBlank { tr("Cash") }, emoji = "wallet", color = 4, initialMinor = balance.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0))
+            money.upsertWallet(Wallet(name = walletName.ifBlank { "Cash" }, emoji = "wallet", color = 4, initialMinor = balance.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0))
         }
         if (goalTitle.isNotBlank()) app.database.habitDao().upsertGoal(LifeGoal(title = goalTitle.trim(), why = goalWhy.trim(), emoji = goalEmoji, color = 3))
         app.prefs.set(Keys.hasSeenOnboarding, true)
@@ -81,30 +79,30 @@ fun OnboardingScreen(app: HosApplication) {
                 when (page) {
                     0 -> {
                         IconBadge("nature", HosTheme.colors.sage, 80.dp)
-                        Title(tr("Welcome to HOS"))
-                        Body(tr("Your money, habits and tasks — together, offline, and calm. Habits grow from life goals; tasks can belong to habits."))
+                        Title("Welcome to HOS")
+                        Body("Your money, habits and tasks — together, offline, and calm. Habits grow from life goals; tasks can belong to habits.")
                         Spacer(Modifier.height(20.dp))
-                        Text(tr("Theme"), color = c.dim, fontSize = 13.sp)
+                        Text("Theme", color = c.dim, fontSize = 13.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                            listOf(ThemeMode.SYSTEM to tr("System"), ThemeMode.LIGHT to tr("Light"), ThemeMode.DARK to tr("Dark")).forEach { (m, l) ->
+                            listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark").forEach { (m, l) ->
                                 HosChip(l, settings.themeMode == m, { scope.launch { app.prefs.set(Keys.themeMode, m.name) } })
                             }
                         }
                     }
                     1 -> {
                         IconBadge("wallet", HosTheme.colors.sage, 80.dp)
-                        Title(tr("Your first wallet"))
-                        Body(tr("Add more later — bank, bKash, savings. Home shows the total."))
-                        HosTextField(symbol, { symbol = it.take(4) }, tr("Currency symbol"))
-                        HosTextField(walletName, { walletName = it }, tr("Wallet name"))
-                        HosTextField(balance, { balance = it.filter { ch -> ch.isDigit() || ch == '.' } }, tr("Current balance"), keyboardType = KeyboardType.Decimal)
+                        Title("Your first wallet")
+                        Body("Add more later — bank, bKash, savings. Home shows the total.")
+                        HosTextField(symbol, { symbol = it.take(4) }, "Currency symbol")
+                        HosTextField(walletName, { walletName = it }, "Wallet name")
+                        HosTextField(balance, { balance = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Current balance", keyboardType = KeyboardType.Decimal)
                     }
                     else -> {
                         IconBadge(goalEmoji, HosTheme.colors.sage, 80.dp)
-                        Title(tr("A life goal"))
-                        Body(tr("What are you working toward? Every habit lives under a goal. You can skip this and add one later."))
-                        HosTextField(goalTitle, { goalTitle = it }, tr("e.g. Be healthy and strong"))
-                        HosTextField(goalWhy, { goalWhy = it }, tr("Why it matters (optional)"), singleLine = false)
+                        Title("A life goal")
+                        Body("What are you working toward? Every habit lives under a goal. You can skip this and add one later.")
+                        HosTextField(goalTitle, { goalTitle = it }, "e.g. Be healthy and strong")
+                        HosTextField(goalWhy, { goalWhy = it }, "Why it matters (optional)", singleLine = false)
                         IconPicker(goalEmoji) { goalEmoji = it }
                     }
                 }
@@ -114,9 +112,9 @@ fun OnboardingScreen(app: HosApplication) {
             repeat(3) { i -> Box(Modifier.padding(4.dp).size(if (i == pager.currentPage) 10.dp else 7.dp).clip(CircleShape).background(if (i == pager.currentPage) c.sage else c.track)) }
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (pager.currentPage < 2) PillButton(tr("Skip"), { finish() }, style = PillStyle.OUTLINE)
+            if (pager.currentPage < 2) PillButton("Skip", { finish() }, style = PillStyle.OUTLINE)
             Spacer(Modifier.weight(1f))
-            PillButton(if (pager.currentPage == 2) tr("Start") else tr("Next"), {
+            PillButton(if (pager.currentPage == 2) "Start" else "Next", {
                 if (pager.currentPage == 2) finish() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
             })
         }

@@ -1,7 +1,5 @@
 package com.hos.app.core.widgets
 
-import com.hos.app.core.i18n.tr
-
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -92,10 +90,10 @@ class BalanceWidget : GlanceAppWidget() {
             Money.format(total, s.currencySymbol, s.symbolAfter, hide = s.privacyMode || s.hideBalance || s.appLock)
         }
         show(balance) { text ->
-            Title(tr("Available balance"), context.open(MainActivity.OPEN_BUDGET))
+            Title("Available balance", context.open(MainActivity.OPEN_BUDGET))
             Text(text, GlanceModifier.clickable(context.open(MainActivity.OPEN_BUDGET)), TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 24.sp, fontWeight = FontWeight.Bold))
             Spacer(GlanceModifier.height(8.dp))
-            Button(tr("Spend"), context.open(MainActivity.OPEN_SPEND))
+            Button("Spend", context.open(MainActivity.OPEN_SPEND))
         }
     }
 }
@@ -108,8 +106,8 @@ class TasksWidget : GlanceAppWidget() {
         val dao = context.app.database.taskDao()
         val data = combine(dao.observeLeftToday(today), dao.observeTopToday(today, 20)) { left, rows -> left to rows }
         show(data) { (left, rows) ->
-            Title(tr("Tasks today · {0} left", left), context.open(MainActivity.OPEN_TASKS))
-            if (rows.isEmpty()) Empty(tr("All done for today"))
+            Title("Tasks today · $left left", context.open(MainActivity.OPEN_TASKS))
+            if (rows.isEmpty()) Empty("All done for today")
             LazyColumn {
                 items(rows, itemId = { it.task.id }) { row ->
                     CheckBox(
@@ -140,8 +138,8 @@ class HabitsWidget : GlanceAppWidget() {
             all.filter { it.dueToday }.sortedWith(compareBy({ it.habit.priority }, { it.habit.position }))
         }
         show(habits) { due ->
-            Title(tr("Habits today · {0}/{1}", due.count { it.doneToday }, due.size), context.open(MainActivity.OPEN_HABITS))
-            if (due.isEmpty()) Empty(tr("Nothing due today"))
+            Title("Habits today · ${due.count { it.doneToday }}/${due.size}", context.open(MainActivity.OPEN_HABITS))
+            if (due.isEmpty()) Empty("Nothing due today")
             LazyColumn {
                 items(due, itemId = { it.habit.id }) { h ->
                     // Measurable habits need a number: open the app instead of toggling.

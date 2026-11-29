@@ -1,7 +1,5 @@
 package com.hos.app.feature.tasks
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -46,7 +44,7 @@ fun FocusScreen(app: HosApplication, taskId: Long, onBack: () -> Unit) {
     val estimate = t?.estimateMinutes
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
-        ScreenHeader(tr("Focus"), onBack = onBack)
+        ScreenHeader("Focus", onBack = onBack)
         Column(
             Modifier.fillMaxSize().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -55,20 +53,20 @@ fun FocusScreen(app: HosApplication, taskId: Long, onBack: () -> Unit) {
             Text(t?.title ?: "", fontSize = 20.sp, color = c.text, textAlign = TextAlign.Center)
             val spentTotal = (t?.spentMinutes ?: 0) + (elapsed / 60).toInt()
             val progress = if (estimate != null && estimate > 0) spentTotal.toFloat() / estimate else 0f
-            ProgressRing(progress.coerceIn(0f, 1f), size = 220.dp, color = if (progress > 1f) c.terra else c.sage, label = tr("Elapsed {0} minutes", elapsed / 60)) {
+            ProgressRing(progress.coerceIn(0f, 1f), size = 220.dp, color = if (progress > 1f) c.terra else c.sage, label = "Elapsed ${elapsed / 60} minutes") {
                 Text("%02d:%02d".format(elapsed / 60, elapsed % 60), style = DisplayNumberStyle.copy(fontSize = 44.sp), color = c.text)
             }
             Text(
-                tr("{0} min spent", spentTotal) + (estimate?.let { tr(" of {0} estimated", it) } ?: ""),
+                "$spentTotal min spent" + (estimate?.let { " of $it estimated" } ?: ""),
                 fontSize = 14.sp, color = c.dim,
             )
-            if (settings.focusTaskId != 0L && !running) Text(tr("Another task's timer is running. Starting here logs that one first."), fontSize = 12.sp, color = c.faint, textAlign = TextAlign.Center)
+            if (settings.focusTaskId != 0L && !running) Text("Another task's timer is running. Starting here logs that one first.", fontSize = 12.sp, color = c.faint, textAlign = TextAlign.Center)
             if (running) {
-                PillButton(tr("Stop and log time"), { app.applicationScope.launch { app.tasks.stopFocus(app.prefs) } }, Modifier.fillMaxWidth())
+                PillButton("Stop and log time", { app.applicationScope.launch { app.tasks.stopFocus(app.prefs) } }, Modifier.fillMaxWidth())
             } else {
-                PillButton(tr("Start"), { app.applicationScope.launch { app.tasks.startFocus(app.prefs, taskId) } }, Modifier.fillMaxWidth())
+                PillButton("Start", { app.applicationScope.launch { app.tasks.startFocus(app.prefs, taskId) } }, Modifier.fillMaxWidth())
             }
-            if (t != null && t.completedAt == null) PillButton(tr("Complete task"), {
+            if (t != null && t.completedAt == null) PillButton("Complete task", {
                 app.applicationScope.launch {
                     if (running) app.tasks.stopFocus(app.prefs)
                     app.tasks.complete(t)

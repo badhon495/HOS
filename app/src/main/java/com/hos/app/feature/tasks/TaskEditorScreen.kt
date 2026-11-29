@@ -1,7 +1,5 @@
 package com.hos.app.feature.tasks
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,7 +53,7 @@ import com.hos.app.ui.theme.HosTheme
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
-private val repeatOptions = listOf(tr("Doesn't repeat"), tr("Daily"), tr("Weekly"), tr("Monthly"), tr("Yearly"))
+private val repeatOptions = listOf("Doesn't repeat", "Daily", "Weekly", "Monthly", "Yearly")
 
 @Composable
 fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack: () -> Unit, onFocus: (Long) -> Unit = {}) {
@@ -91,89 +89,89 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
     }
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
-        ScreenHeader(if (id == 0L) tr("New task") else tr("Edit task"), onBack = onBack) {
-            if (id != 0L) IconAction(HosIcons.Trash, tr("Delete"), { dialog = "delete" }, tint = c.terra)
+        ScreenHeader(if (id == 0L) "New task" else "Edit task", onBack = onBack) {
+            if (id != 0L) IconAction(HosIcons.Trash, "Delete", { dialog = "delete" }, tint = c.terra)
         }
         if (!loaded) return@Column
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-            HosTextField(task.title, { task = task.copy(title = it) }, tr("What needs doing?"))
-            HosTextField(task.notes, { task = task.copy(notes = it) }, tr("Notes"), singleLine = false)
+            HosTextField(task.title, { task = task.copy(title = it) }, "What needs doing?")
+            HosTextField(task.notes, { task = task.copy(notes = it) }, "Notes", singleLine = false)
 
-            SectionTitle(tr("Priority"))
+            SectionTitle("Priority")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 (1..4).forEach { p ->
-                    HosChip(if (p == 4) tr("None") else "P$p", task.priority == p, { task = task.copy(priority = p) }, color = com.hos.app.ui.priorityColor(p))
+                    HosChip(if (p == 4) "None" else "P$p", task.priority == p, { task = task.copy(priority = p) }, color = com.hos.app.ui.priorityColor(p))
                 }
             }
 
-            SectionTitle(tr("When"))
+            SectionTitle("When")
             HosCard(padding = 8.dp) {
-                ValueRow(tr("Due date"), task.dueEpochDay?.let { Dates.relativeDay(it) } ?: tr("None"), { dialog = "date" }, HosIcons.Calendar)
+                ValueRow("Due date", task.dueEpochDay?.let { Dates.relativeDay(it) } ?: "None", { dialog = "date" }, HosIcons.Calendar)
                 if (task.dueEpochDay != null) {
-                    ValueRow(tr("Time"), task.dueMinute?.let { Dates.time(it) } ?: tr("Any time"), { dialog = "time" })
+                    ValueRow("Time", task.dueMinute?.let { Dates.time(it) } ?: "Any time", { dialog = "time" })
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(4.dp)) {
-                        HosChip(tr("Clear date"), false, { task = task.copy(dueEpochDay = null, dueMinute = null, repeatUnit = null) })
-                        if (task.dueMinute != null) HosChip(tr("Clear time"), false, { task = task.copy(dueMinute = null) })
+                        HosChip("Clear date", false, { task = task.copy(dueEpochDay = null, dueMinute = null, repeatUnit = null) })
+                        if (task.dueMinute != null) HosChip("Clear time", false, { task = task.copy(dueMinute = null) })
                     }
                 }
-                ValueRow(tr("Repeat"), task.repeatUnit?.let { Dates.unitName(it, everyText.toIntOrNull() ?: 1) } ?: tr("Doesn't repeat"), { dialog = "repeat" }, HosIcons.Repeat)
+                ValueRow("Repeat", task.repeatUnit?.let { Dates.unitName(it, everyText.toIntOrNull() ?: 1) } ?: "Doesn't repeat", { dialog = "repeat" }, HosIcons.Repeat)
                 if (task.repeatUnit != null) {
-                    HosTextField(everyText, { everyText = it.filter(Char::isDigit).take(3) }, tr("Every how many?"), keyboardType = KeyboardType.Number)
-                    SwitchRow(tr("Repeat from completion date"), task.repeatFromCompletion, { task = task.copy(repeatFromCompletion = it) }, tr("Otherwise from the due date"))
+                    HosTextField(everyText, { everyText = it.filter(Char::isDigit).take(3) }, "Every how many?", keyboardType = KeyboardType.Number)
+                    SwitchRow("Repeat from completion date", task.repeatFromCompletion, { task = task.copy(repeatFromCompletion = it) }, "Otherwise from the due date")
                 }
                 SwitchRow(
-                    tr("Remind me"), task.remindAtMillis != null,
+                    "Remind me", task.remindAtMillis != null,
                     { on ->
                         if (on) askNotifications()
                         task = task.copy(
                             remindAtMillis = if (on) Dates.millis(task.dueEpochDay ?: Dates.today(), task.dueMinute ?: (9 * 60)) else null,
                         )
                     },
-                    task.remindAtMillis?.let { tr("{0} at {1}", Dates.relativeDay(Dates.dayOf(it)), Dates.time(Dates.minuteOfDay(it))) },
+                    task.remindAtMillis?.let { "${Dates.relativeDay(Dates.dayOf(it))} at ${Dates.time(Dates.minuteOfDay(it))}" },
                 )
-                if (task.remindAtMillis != null) ValueRow(tr("Reminder time"), Dates.time(Dates.minuteOfDay(task.remindAtMillis!!)), { dialog = "remind" }, HosIcons.Bell)
+                if (task.remindAtMillis != null) ValueRow("Reminder time", Dates.time(Dates.minuteOfDay(task.remindAtMillis!!)), { dialog = "remind" }, HosIcons.Bell)
             }
 
-            SectionTitle(tr("Focus"))
+            SectionTitle("Focus")
             HosCard(padding = 8.dp) {
                 HosTextField(task.estimateMinutes?.toString() ?: "", { v -> task = task.copy(estimateMinutes = v.filter(Char::isDigit).take(4).toIntOrNull()) },
-                    tr("Estimate (minutes)"), keyboardType = KeyboardType.Number)
+                    "Estimate (minutes)", keyboardType = KeyboardType.Number)
                 if (task.spentMinutes > 0) Text(
-                    tr("Spent {0} min", task.spentMinutes) + (task.estimateMinutes?.let { tr(" of {0} estimated", it) } ?: ""),
+                    "Spent ${task.spentMinutes} min" + (task.estimateMinutes?.let { " of $it estimated" } ?: ""),
                     fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 )
-                if (id != 0L) PillButton(tr("Start focus timer"), { onFocus(id) }, Modifier.padding(4.dp), PillStyle.TONAL)
+                if (id != 0L) PillButton("Start focus timer", { onFocus(id) }, Modifier.padding(4.dp), PillStyle.TONAL)
             }
 
-            SectionTitle(tr("Belongs to"))
+            SectionTitle("Belongs to")
             HosCard(padding = 8.dp) {
                 val habit = habits.firstOrNull { it.id == task.habitId }
                 val goal = habit?.let { h -> goals.firstOrNull { it.id == h.goalId } }
-                ValueRow(tr("Habit"), habit?.name ?: tr("None"), { dialog = "habit" }, HosIcons.Target)
-                ValueRow(tr("List"), lists.firstOrNull { it.id == task.listId }?.name ?: tr("None"), { dialog = "list" }, HosIcons.Tasks)
-                HosTextField(task.tags, { task = task.copy(tags = it.replace(" ", "")) }, tr("Tags (comma separated)"))
+                ValueRow("Habit", habit?.name ?: "None", { dialog = "habit" }, HosIcons.Target)
+                ValueRow("List", lists.firstOrNull { it.id == task.listId }?.name ?: "None", { dialog = "list" }, HosIcons.Tasks)
+                HosTextField(task.tags, { task = task.copy(tags = it.replace(" ", "")) }, "Tags (comma separated)")
             }
 
-            SectionTitle(tr("Subtasks"))
+            SectionTitle("Subtasks")
             subtasks.forEach { st ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TaskCheckbox(4, st.completedAt != null) {
                         scope.launch { if (st.completedAt == null) app.tasks.complete(st) else app.tasks.uncomplete(st) }
                     }
                     Text(st.title, color = c.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    IconAction(HosIcons.Close, tr("Remove subtask"), { scope.launch { app.tasks.delete(st) } }, tint = c.faint)
+                    IconAction(HosIcons.Close, "Remove subtask", { scope.launch { app.tasks.delete(st) } }, tint = c.faint)
                 }
             }
             newSubtasks.forEachIndexed { i, st ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TaskCheckbox(4, false) {}
                     Text(st, color = c.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    IconAction(HosIcons.Close, tr("Remove subtask"), { newSubtasks.removeAt(i) }, tint = c.faint)
+                    IconAction(HosIcons.Close, "Remove subtask", { newSubtasks.removeAt(i) }, tint = c.faint)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { HosTextField(subtaskInput, { subtaskInput = it }, tr("Add subtask")) }
-                IconAction(HosIcons.Plus, tr("Add subtask"), {
+                Column(Modifier.weight(1f)) { HosTextField(subtaskInput, { subtaskInput = it }, "Add subtask") }
+                IconAction(HosIcons.Plus, "Add subtask", {
                     if (subtaskInput.isNotBlank()) {
                         if (id != 0L) { val title = subtaskInput.trim(); scope.launch { app.tasks.save(Task(title = title, parentId = id)) } }
                         else newSubtasks += subtaskInput.trim()
@@ -183,7 +181,7 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
             }
             Spacer(Modifier.height(24.dp))
         }
-        PillButton(tr("Save"), ::save, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), enabled = task.title.isNotBlank())
+        PillButton("Save", ::save, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), enabled = task.title.isNotBlank())
     }
 
     when (dialog) {
@@ -195,7 +193,7 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
         "remind" -> MinutePickerDialog(Dates.minuteOfDay(task.remindAtMillis!!), { m ->
             task = task.copy(remindAtMillis = Dates.millis(Dates.dayOf(task.remindAtMillis!!), m))
         }, { dialog = null })
-        "repeat" -> ChoiceDialog(tr("Repeat"), repeatOptions, task.repeatUnit?.plus(1) ?: 0, { i ->
+        "repeat" -> ChoiceDialog("Repeat", repeatOptions, task.repeatUnit?.plus(1) ?: 0, { i ->
             task = task.copy(
                 repeatUnit = when (i) { 1 -> PeriodUnit.DAY; 2 -> PeriodUnit.WEEK; 3 -> PeriodUnit.MONTH; 4 -> PeriodUnit.YEAR; else -> null },
                 dueEpochDay = task.dueEpochDay ?: if (i > 0) Dates.today() else null,
@@ -203,12 +201,12 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
         }, { dialog = null })
         "habit" -> {
             val active = habits.filter { !it.isArchived }
-            ChoiceDialog(tr("Habit"), listOf(tr("None")) + active.map { it.name },
+            ChoiceDialog("Habit", listOf("None") + active.map { it.name },
                 active.indexOfFirst { it.id == task.habitId } + 1, { i -> task = task.copy(habitId = if (i == 0) null else active[i - 1].id) }, { dialog = null })
         }
-        "list" -> ChoiceDialog(tr("List"), listOf(tr("None")) + lists.map { it.name }, lists.indexOfFirst { it.id == task.listId } + 1,
+        "list" -> ChoiceDialog("List", listOf("None") + lists.map { it.name }, lists.indexOfFirst { it.id == task.listId } + 1,
             { i -> task = task.copy(listId = if (i == 0) null else lists[i - 1].id) }, { dialog = null })
-        "delete" -> ConfirmDialog(tr("Delete task?"), tr("This also deletes its subtasks."), tr("Delete"), {
+        "delete" -> ConfirmDialog("Delete task?", "This also deletes its subtasks.", "Delete", {
             app.applicationScope.launch { app.tasks.delete(task) }
             onBack()
         }, { dialog = null })

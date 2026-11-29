@@ -1,7 +1,5 @@
 package com.hos.app.ui
 
-import com.hos.app.core.i18n.tr
-
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -79,7 +77,7 @@ fun ScreenHeader(
         modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
     ) {
         if (onBack != null) {
-            IconAction(HosIcons.Back, tr("Back"), onBack)
+            IconAction(HosIcons.Back, "Back", onBack)
         } else {
             Spacer(Modifier.width(8.dp))
         }
@@ -91,7 +89,7 @@ fun ScreenHeader(
     }
 }
 
-/** Trailing-lambda form: `IconAction(icon, tr("Label")) { … }`. */
+/** Trailing-lambda form: `IconAction(icon, "Label") { … }`. */
 @Composable
 fun IconAction(icon: ImageVector, description: String, tint: Color = HosTheme.colors.text, onClick: () -> Unit) =
     IconAction(icon, description, onClick, tint)
@@ -363,7 +361,7 @@ fun ColorPicker(selected: Int, onSelect: (Int) -> Unit) {
                     .border(if (i == selected) 3.dp else 0.dp, c.text, CircleShape)
                     .clickable(role = Role.RadioButton) { onSelect(i) },
             ) {
-                if (i == selected) Icon(HosIcons.Check, tr("Selected"), tint = Color.White, modifier = Modifier.size(18.dp))
+                if (i == selected) Icon(HosIcons.Check, "Selected", tint = Color.White, modifier = Modifier.size(18.dp))
             }
         }
     }
