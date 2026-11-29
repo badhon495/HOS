@@ -1,0 +1,5 @@
+# Hand-written, merged with the generated profile: compile all of HOS's own code ahead of time.
+# The generator only reaches screens it can open on an empty fresh install; this covers the rest
+# (habit detail, stats with data, editors, widgets). App code is small, so the cost is a little install size.
+Lcom/hos/app/**;
+HSPLcom/hos/app/**->**(**)**

@@ -105,6 +105,8 @@ data class TasksUiState(
     /** Open tasks due before today (for the roll-over card). */
     val overdue: List<TaskRow> = emptyList(),
     val project: ProjectInfo? = null,
+    /** Each shown row's info line by task id, built off the main thread (with its section's day already left out). */
+    val metas: Map<Long, String> = emptyMap(),
 )
 
 class TasksViewModel(private val app: HosApplication) : ViewModel() {
@@ -158,8 +160,12 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
         }
         val active = open.filterNot(::waiting)
         val tags = open.flatMap { it.task.tags.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+        val metas = HashMap<Long, String>()
+        sections.forEach { (title, rows) ->
+            rows.forEach { r -> metas[r.task.id] = taskMeta(r, today, hideDay = title.isNotEmpty() && title == r.task.dueEpochDay?.let { Dates.relativeDay(it) }) }
+        }
         TasksUiState(true, f, sections, lists, tags, active.count { (it.task.dueEpochDay ?: Long.MAX_VALUE) <= today },
-            active.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today }, project)
+            active.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today }, project, metas)
     }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TasksUiState())
 
     fun toggle(row: TaskRow, onUndo: (String, () -> Unit) -> Unit) = app.applicationScope.launch {
@@ -334,7 +340,7 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
                         onReschedule = { rescheduleFor = row.task },
                         onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) },
                         onMore = { menuFor = row },
-                        hideDay = title == row.task.dueEpochDay?.let { Dates.relativeDay(it) },
+                        meta = s.metas[row.task.id],
                         menu = {
                             TaskActionsMenu(menuFor?.task?.id == row.task.id, row.task.completedAt != null, { menuFor = null }) { action ->
                                 val t = row.task
@@ -532,7 +538,7 @@ private fun TaskCalendar(app: HosApplication, vm: TasksViewModel, nav: NavContro
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeTaskRow(row: TaskRow, today: Long, onToggle: () -> Unit, onReschedule: () -> Unit, onOpen: () -> Unit, onMore: (() -> Unit)? = null, hideDay: Boolean = false, menu: @Composable () -> Unit = {}) {
+private fun SwipeTaskRow(row: TaskRow, today: Long, onToggle: () -> Unit, onReschedule: () -> Unit, onOpen: () -> Unit, onMore: (() -> Unit)? = null, meta: String? = null, menu: @Composable () -> Unit = {}) {
     val c = HosTheme.colors
     val toggle by rememberUpdatedState(onToggle)
     val reschedule by rememberUpdatedState(onReschedule)
@@ -551,8 +557,10 @@ private fun SwipeTaskRow(row: TaskRow, today: Long, onToggle: () -> Unit, onResc
         modifier = Modifier.padding(vertical = 3.dp),
         enableDismissFromEndToStart = row.task.completedAt == null,
         backgroundContent = {
-            val toEnd = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            Row(
+            // Only while a swipe is under way: idle rows skip building it.
+            val dir = state.dismissDirection
+            val toEnd = dir == SwipeToDismissBoxValue.StartToEnd
+            if (dir != SwipeToDismissBoxValue.Settled) Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (toEnd) Arrangement.Start else Arrangement.End,
                 modifier = Modifier.fillMaxSize().clip(ListRowShape).background(if (toEnd) c.sageSoft else c.terraSoft).padding(horizontal = 20.dp),
@@ -561,12 +569,12 @@ private fun SwipeTaskRow(row: TaskRow, today: Long, onToggle: () -> Unit, onResc
             }
         },
     ) {
-        TaskRowContent(row, today, onToggle, onOpen, onMore ?: onReschedule, hideDay, menu)
+        TaskRowContent(row, today, onToggle, onOpen, onMore ?: onReschedule, meta = meta, menu = menu)
     }
 }
 
 @Composable
-fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -> Unit, onMore: (() -> Unit)? = null, hideDay: Boolean = false, menu: @Composable () -> Unit = {}) {
+fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -> Unit, onMore: (() -> Unit)? = null, hideDay: Boolean = false, meta: String? = null, menu: @Composable () -> Unit = {}) {
     val c = HosTheme.colors
     val t = row.task
     val done = t.completedAt != null
@@ -581,20 +589,8 @@ fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -
                 textDecoration = if (done) TextDecoration.LineThrough else null,
             )
             val overdue = !done && t.dueEpochDay != null && t.dueEpochDay < today
-            val meta = listOfNotNull(
-                t.startEpochDay?.takeIf { !done && it > today }?.let { "Starts " + Dates.relativeDay(it) },
-                // hideDay: the section header already names the day.
-                t.dueEpochDay?.let { (if (hideDay) "" else Dates.relativeDay(it) + " ") + (t.dueMinute?.let { m -> Dates.time(m) } ?: "") }?.trim()?.takeIf { it.isNotEmpty() },
-                t.repeatUnit?.let { "↻" },
-                t.costMinor?.let { "cost " + com.hos.app.core.money.Money.format(it, "", false) },
-                row.blockedBy?.let { "⛓ waiting on $it" },
-                t.remindAtMillis?.let { "Reminder" },
-                row.habitName?.let { "◎ $it" },
-                row.listName,
-                if (row.subtaskCount > 0) "${row.subtaskDone}/${row.subtaskCount}" else null,
-                t.tags.takeIf { it.isNotBlank() }?.split(',')?.joinToString(" ") { "#$it" },
-            ).joinToString("  ·  ")
-            if (meta.isNotEmpty()) Text(meta, fontSize = 12.sp, color = if (overdue) c.terra else c.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val line = meta ?: taskMeta(row, today, hideDay)
+            if (line.isNotEmpty()) Text(line, fontSize = 12.sp, color = if (overdue) c.terra else c.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (t.priority < 4) {
             Spacer(Modifier.width(6.dp))
@@ -605,3 +601,20 @@ fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -
     }
 }
 
+/** The grey line under a task title. [hideDay]: the section header already names the day. */
+fun taskMeta(row: TaskRow, today: Long, hideDay: Boolean = false): String {
+    val t = row.task
+    val done = t.completedAt != null
+    return listOfNotNull(
+        t.startEpochDay?.takeIf { !done && it > today }?.let { "Starts " + Dates.relativeDay(it) },
+        t.dueEpochDay?.let { (if (hideDay) "" else Dates.relativeDay(it) + " ") + (t.dueMinute?.let { m -> Dates.time(m) } ?: "") }?.trim()?.takeIf { it.isNotEmpty() },
+        t.repeatUnit?.let { "↻" },
+        t.costMinor?.let { "cost " + com.hos.app.core.money.Money.format(it, "", false) },
+        row.blockedBy?.let { "⛓ waiting on $it" },
+        t.remindAtMillis?.let { "Reminder" },
+        row.habitName?.let { "◎ $it" },
+        row.listName,
+        if (row.subtaskCount > 0) "${row.subtaskDone}/${row.subtaskCount}" else null,
+        t.tags.takeIf { it.isNotBlank() }?.split(',')?.joinToString(" ") { "#$it" },
+    ).joinToString("  ·  ")
+}

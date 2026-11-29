@@ -10,7 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Records the startup path and each tab. Run: ./gradlew :app:generateBenchmarkBaselineProfile
+ * Records the startup path and each tab. Run: ./gradlew :app:generateBaselineProfile
  * (targets the ".bench" package, never the debug install).
  */
 @RunWith(AndroidJUnit4::class)
@@ -37,5 +37,13 @@ class BaselineProfileGenerator {
             device.swipe(x, device.displayHeight / 4, x, device.displayHeight * 3 / 4, 15)
             device.waitForIdle()
         }
+        // Sub-screens people use daily: Budget tabs and month switching, Tasks views.
+        fun tap(label: String) { (device.findObject(By.desc(label)) ?: device.findObject(By.text(label)))?.click(); device.waitForIdle() }
+        tap("Budget")
+        for (t in listOf("Budgets", "Stats", "Debts", "Records")) tap(t)
+        tap("Previous month"); tap("Next month")
+        tap("Tasks")
+        for (v in listOf("Upcoming", "Calendar", "Matrix", "Inbox", "Today")) tap(v)
+        tap("Home")
     }
 }

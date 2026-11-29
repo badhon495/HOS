@@ -5,7 +5,7 @@ HOS keeps everything on the device: money records, habit history, tasks and quit
 ## What protects the data
 
 1. **No destructive migrations.** The database is opened without `fallbackToDestructiveMigration`. If a migration is missing, the app fails to open the database instead of wiping it. See `HosApplication.kt`.
-2. **A migration for every version.** Every schema version has a migration in `AppDatabase.kt` (`autoMigrations`) or in `Migrations.kt` (`ALL_MIGRATIONS`). The current version is 11.
+2. **A migration for every version.** Every schema version has a migration in `AppDatabase.kt` (`autoMigrations`) or in `Migrations.kt` (`ALL_MIGRATIONS`). The current version is 12.
 3. **Exported schemas.** `exportSchema = true` writes each version's schema to `app/schemas/com.hos.app.core.database.AppDatabase/<version>.json`. Room uses these files at build time to generate and check AutoMigrations, so a broken AutoMigration fails the build, not the user's phone.
 4. **Snapshot before each update.** `PreUpdateSnapshot.kt` copies the raw database files the first time a new `versionCode` starts, before Room opens the database. The newest 2 copies are kept in `noBackupFilesDir/pre-update`. If a migration ever mangles data, a fixed release can open the copy and restore from it.
 5. **Migration test.** `MigrationTest` (instrumented) upgrades every exported schema to the latest version and checks that no rows are lost.

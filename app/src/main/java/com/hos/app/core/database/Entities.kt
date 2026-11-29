@@ -438,6 +438,16 @@ data class TxnRow(
 
 data class WalletDelta(val walletId: Long, val delta: Long)
 
+/**
+ * Change counter per habit, bumped by SQLite triggers on every habit_entry write (see [HabitRevTriggers]).
+ * Derived, not user data: lets habit stats re-read only the habits that changed. Not in backups.
+ */
+@Entity(tableName = "habit_rev")
+data class HabitRev(
+    @PrimaryKey val habitId: Long,
+    @ColumnInfo(defaultValue = "0") val rev: Long = 0,
+)
+
 @Immutable
 data class WalletBalance(
     @Embedded val wallet: Wallet,

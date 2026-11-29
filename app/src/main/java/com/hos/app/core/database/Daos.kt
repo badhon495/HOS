@@ -172,6 +172,7 @@ interface HabitDao {
     @Query("SELECT * FROM habit_entry WHERE habitId = :habitId") fun observeEntriesOf(habitId: Long): Flow<List<HabitEntry>>
     @Query("SELECT * FROM habit_entry WHERE habitId IN (:ids)") fun observeEntriesIn(ids: List<Long>): Flow<List<HabitEntry>>
     @Query("SELECT * FROM habit WHERE id = :id") fun observeHabit(id: Long): Flow<Habit?>
+    @Query("SELECT * FROM habit_rev") fun observeRevs(): Flow<List<HabitRev>>
     @Query("SELECT * FROM habit WHERE afterHabitId = :id AND isArchived = 0") suspend fun stackedAfter(id: Long): List<Habit>
     @Query("SELECT * FROM habit WHERE autoRule IS NOT NULL AND isArchived = 0") suspend fun autoHabits(): List<Habit>
 

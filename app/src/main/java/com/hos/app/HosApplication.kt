@@ -2,6 +2,7 @@ package com.hos.app
 
 import android.app.Application
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import com.hos.app.core.backup.BackupRepository
 import com.hos.app.core.database.ALL_MIGRATIONS
 import com.hos.app.core.database.AppDatabase
@@ -34,6 +35,9 @@ class HosApplication : Application() {
     val database: AppDatabase by lazy {
         Room.databaseBuilder(applicationContext, AppDatabase::class.java, "hos.db")
             .addMigrations(*ALL_MIGRATIONS)
+            .addCallback(object : RoomDatabase.Callback() {
+                override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) = com.hos.app.core.database.HabitRevTriggers.create(db)
+            })
             .build()
     }
     val prefs by lazy { PrefsRepository(this) }

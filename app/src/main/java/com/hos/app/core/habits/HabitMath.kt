@@ -266,18 +266,22 @@ object HabitMath {
 
 /** All non-archived habits with computed stats, recomputed off the main thread on any habit/entry change. */
 fun HabitDao.observeStats(today: Long, includeArchived: Boolean = false): Flow<List<HabitStats>> =
-    combine(observeHabits(), observeEntries()) { habits, entries ->
-        val byHabit = entries.groupBy { it.habitId }
-        habits.filter { includeArchived || !it.isArchived }.map { cachedCompute(it, byHabit[it.id].orEmpty(), today) }
+    // Watches the habits and their change counters (a few small rows), not every entry: a tick re-reads one habit.
+    combine(observeHabits(), observeRevs()) { habits, revs ->
+        val rev = revs.associate { it.habitId to it.rev }
+        habits.filter { includeArchived || !it.isArchived }.map { h -> cachedCompute(this, h, rev[h.id] ?: 0L, today) }
     }.flowOn(Dispatchers.Default)
 
-/** Last result per habit: a tick on one habit recomputes only that habit; the rest compare equal and are reused. */
-private class CachedStats(val entries: List<HabitEntry>, val stats: HabitStats)
-private val statsCache = ConcurrentHashMap<Long, CachedStats>()
+/** Last result per habit, valid while the habit row, its entry counter and the day are unchanged. */
+private class CachedStats(val rev: Long, val stats: HabitStats)
+// Keyed by DAO too: counters are per database (tests open several).
+private val statsCache = ConcurrentHashMap<Pair<HabitDao, Long>, CachedStats>()
 
-private fun cachedCompute(habit: Habit, entries: List<HabitEntry>, today: Long): HabitStats {
-    statsCache[habit.id]?.let { c -> if (c.stats.today == today && c.stats.habit == habit && c.entries == entries) return c.stats }
-    return HabitMath.compute(habit, entries, today).also { statsCache[habit.id] = CachedStats(entries, it) }
+private suspend fun cachedCompute(dao: HabitDao, habit: Habit, rev: Long, today: Long): HabitStats {
+    val key = dao to habit.id
+    statsCache[key]?.let { c -> if (c.rev == rev && c.stats.today == today && c.stats.habit == habit) return c.stats }
+    // [rev] was read before these entries, so a write in between only makes the next emission recompute again.
+    return HabitMath.compute(habit, dao.entries(habit.id), today).also { statsCache[key] = CachedStats(rev, it) }
 }
 
 private val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

@@ -493,7 +493,7 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
             "Restore backup?",
             "From ${Dates.shortDate(Dates.dayOf(b.createdAt))}: ${b.txns.size} records, ${b.goals.size} goals, ${b.habits.size} habits, ${b.tasks.size} tasks. This replaces all current data; a safety copy of it stays on this phone.",
             "Restore",
-            { scope.launch { runCatching { app.backup.restore(b); app.rescheduleAll() }.onSuccess { snackbar?.show("Backup restored") }.onFailure { snackbar?.show("Restore failed — nothing changed") } } },
+            { scope.launch { runCatching { app.backup.restore(b); app.rescheduleAll() }.onSuccess { snackbar?.show("Backup restored") }.onFailure { android.util.Log.w("HOS", "Restore failed", it); snackbar?.show("Restore failed — nothing changed") } } },
             { pendingRestore = null },
         )
     }

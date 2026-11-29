@@ -51,6 +51,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
 
 private val Context.app get() = applicationContext as HosApplication
 
@@ -162,19 +164,30 @@ class BalanceWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceApp
 class TasksWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = TasksWidget() }
 class HabitsWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = HabitsWidget() }
 
-/** Redraws every placed widget after any write the widgets show, from anywhere in the app. Runs for the process lifetime. */
+/** Tables each widget reads; a write redraws only the widgets that show it. */
+private val widgetTables: List<Pair<GlanceAppWidget, Set<String>>> = listOf(
+    BalanceWidget() to setOf("wallet", "txn"),
+    TasksWidget() to setOf("task", "task_list", "habit"),
+    HabitsWidget() to setOf("habit", "habit_entry"),
+    FavoritesWidget() to setOf("favorite"),
+    PlanWidget() to setOf("task", "task_list", "habit", "habit_entry"),
+    MoodWidget() to setOf("day_note"),
+)
+
+/**
+ * Redraws placed widgets after writes they show, from anywhere in the app. Runs for the process lifetime.
+ * Changed tables are collected through the debounce, so a burst of writes still redraws every affected widget once.
+ */
 @OptIn(FlowPreview::class)
 suspend fun refreshWidgets(app: HosApplication) {
-    combine(
-        app.database.invalidationTracker.createFlow("wallet", "txn", "task", "habit", "habit_entry", "favorite", "day_note"),
-        app.prefs.settings,
-    ) { _, _ -> }.debounce(1_000).collect {
-        BalanceWidget().updateAll(app)
-        TasksWidget().updateAll(app)
-        HabitsWidget().updateAll(app)
-        FavoritesWidget().updateAll(app)
-        PlanWidget().updateAll(app)
-        MoodWidget().updateAll(app)
+    val all = widgetTables.flatMap { it.second }.toSet()
+    val pending = HashSet<String>()
+    merge(
+        app.database.invalidationTracker.createFlow(*all.toTypedArray()).map { tables -> tables.map { it.lowercase() }.toSet() },
+        app.prefs.settings.map { all }, // display settings (currency, privacy) touch every widget
+    ).onEach { synchronized(pending) { pending += it } }.debounce(1_000).collect {
+        val changed = synchronized(pending) { pending.toSet().also { pending.clear() } }
+        widgetTables.forEach { (widget, tables) -> if (tables.any { it in changed }) widget.updateAll(app) }
     }
 }
 

@@ -24,7 +24,7 @@ android {
         // 26 (not dhikr's 24) so java.time is available without desugaring.
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
+        versionCode = 3
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "DRIVE_WEB_CLIENT_ID", "\"$driveWebClientId\"")
