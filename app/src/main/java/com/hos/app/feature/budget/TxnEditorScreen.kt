@@ -123,6 +123,9 @@ fun TxnEditorScreen(
     var millis by remember { mutableStateOf(System.currentTimeMillis()) }
     var repeat by remember { mutableStateOf(0) }
     var favorite by remember { mutableStateOf(false) }
+    var goalId by remember { mutableStateOf<Long?>(null) }
+    val goals by remember { app.database.habitDao().observeGoals() }.collectAsStateWithLifecycle(emptyList())
+    val activeGoals = goals.filter { !it.isArchived }
     // Split: extra parts (a category, or a friend's share); the main category keeps the rest of the total.
     var parts by remember { mutableStateOf(listOf<SplitPart>()) }
     var partPicker by remember { mutableStateOf<Int?>(null) }
@@ -142,7 +145,7 @@ fun TxnEditorScreen(
         if (id != 0L) dao.txn(id)?.let { t ->
             existing = t; type = t.type; expr = Money.toInput(t.amountMinor); walletId = t.walletId; toWalletId = t.toWalletId
             toAmount = t.toAmountMinor?.let { Money.toInput(it) } ?: ""; categoryId = t.categoryId; title = t.title; note = t.note
-            tags = t.tags; millis = t.epochMillis; photo = t.photoPath
+            tags = t.tags; millis = t.epochMillis; photo = t.photoPath; goalId = t.goalId
         }
     }
     LaunchedEffect(wallets) {
@@ -168,7 +171,8 @@ fun TxnEditorScreen(
         val group = if (splitting) System.currentTimeMillis() else existing?.splitGroup
         val t = Txn(
             id = existing?.id ?: 0, type = type, amountMinor = mainMinor, walletId = walletId, splitGroup = group,
-            rewardHabitId = existing?.rewardHabitId,
+            rewardHabitId = existing?.rewardHabitId, goalId = goalId,
+            costTaskId = existing?.costTaskId, rewardTaskId = existing?.rewardTaskId,
             toWalletId = if (type == TxnType.TRANSFER) toWalletId else null,
             toAmountMinor = if (crossCurrency) Expression.evaluate(toAmount)?.let { Money.toMinor(it) } else null,
             categoryId = if (type == TxnType.TRANSFER) null else categoryId,
@@ -205,7 +209,7 @@ fun TxnEditorScreen(
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
         ScreenHeader(if (id == 0L) "New record" else "Edit record", onBack = onBack) {
-            IconAction(HosIcons.Star, if (favorite) "Don't save as favourite" else "Save as favourite", {
+            if (settings.on(com.hos.app.core.datastore.Feature.FAVORITES)) IconAction(HosIcons.Star, if (favorite) "Don't save as favourite" else "Save as favourite", {
                 favorite = !favorite
                 if (favorite) snackbar?.show("Will be saved to favourites")
             }, tint = if (favorite) c.sage else c.dim)
@@ -260,7 +264,7 @@ fun TxnEditorScreen(
                 CategoryGrid(cats, categoryId) { categoryId = if (categoryId == it) null else it }
                 if (existing == null) SplitSection(
                     parts, cats, mainMinor, cats.firstOrNull { it.id == categoryId }?.name ?: "Uncategorised", settings,
-                    canShare = type == TxnType.EXPENSE,
+                    canShare = type == TxnType.EXPENSE && settings.on(com.hos.app.core.datastore.Feature.DEBTS),
                     onAdd = { parts = parts + SplitPart() },
                     onAddFriend = { parts = parts + SplitPart(person = "") },
                     onAmount = { i, v -> parts = parts.toMutableList().also { it[i] = it[i].copy(amount = v.filter { ch -> ch.isDigit() || ch in ".+-*/" }) } },
@@ -277,6 +281,9 @@ fun TxnEditorScreen(
             }
             HosTextField(note, { note = it }, "Note", singleLine = false)
             HosTextField(tags, { tags = it }, "Tags (comma separated)")
+            if (activeGoals.isNotEmpty() && type != TxnType.TRANSFER) ValueRow(
+                "Life goal", activeGoals.firstOrNull { it.id == goalId }?.title ?: "None", { dialog = "goal" }, HosIcons.Target,
+            )
             if (existing == null) ValueRow("Repeat", repeatLabels[repeat], { dialog = "repeat" }, HosIcons.Repeat)
             ReceiptRow(
                 photo,
@@ -301,6 +308,8 @@ fun TxnEditorScreen(
         "date" -> DayPickerDialog(Dates.dayOf(millis), { d -> millis = Dates.millis(d, Dates.minuteOfDay(millis)); dialog = "time" }, { if (dialog == "date") dialog = null })
         "time" -> MinutePickerDialog(Dates.minuteOfDay(millis), { m -> millis = Dates.millis(Dates.dayOf(millis), m) }, { dialog = null })
         "repeat" -> ChoiceDialog("Repeat", repeatLabels, repeat, { repeat = it }, { dialog = null })
+        "goal" -> ChoiceDialog("Life goal", listOf("None") + activeGoals.map { it.title }, activeGoals.indexOfFirst { it.id == goalId } + 1,
+            { i -> goalId = if (i == 0) null else activeGoals[i - 1].id }, { dialog = null })
         null -> partPicker?.let { i ->
             ChoiceDialog("Category", cats.map { it.name }, cats.indexOfFirst { it.id == parts[i].categoryId },
                 { k -> parts = parts.toMutableList().also { it[i] = it[i].copy(categoryId = cats[k].id) } }, { partPicker = null })

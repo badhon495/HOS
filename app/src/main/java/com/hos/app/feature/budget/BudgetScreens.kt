@@ -81,6 +81,8 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
     val dao = app.database.moneyDao()
     val categories by dao.observeCategories().collectAsStateWithLifecycle(emptyList())
     val wallets by dao.observeWalletBalances().collectAsStateWithLifecycle(emptyList())
+    val goals by remember { app.database.habitDao().observeGoals() }.collectAsStateWithLifecycle(emptyList())
+    val activeGoals = goals.filter { !it.isArchived }
     var b by remember { mutableStateOf(Budget(name = "", targetMinor = 0, startEpochDay = java.time.LocalDate.now().withDayOfMonth(1).toEpochDay())) }
     var target by remember { mutableStateOf("") }
     var loaded by remember { mutableStateOf(id == 0L) }
@@ -129,6 +131,9 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
                 }
             }
             HosTextField(b.tags, { b = b.copy(tags = it.replace(" ", "")) }, "Only records with tags (optional, comma separated)")
+            if (activeGoals.isNotEmpty()) HosCard(padding = 8.dp) {
+                ValueRow("Life goal", activeGoals.firstOrNull { it.id == b.goalId }?.title ?: "None", { dialog = "goal" }, HosIcons.Target)
+            }
 
             if (b.type == BudgetType.EXPENSE) {
                 SectionTitle("Alert")
@@ -152,6 +157,8 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
         }, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), enabled = valid)
     }
     when (dialog) {
+        "goal" -> ChoiceDialog("Life goal", listOf("None") + activeGoals.map { it.title }, activeGoals.indexOfFirst { it.id == b.goalId } + 1,
+            { i -> b = b.copy(goalId = if (i == 0) null else activeGoals[i - 1].id) }, { dialog = null })
         "period" -> ChoiceDialog("Repeats", periodLabels, b.unit ?: 2, { b = b.copy(unit = it) }, { dialog = null })
         "start" -> DayPickerDialog(b.startEpochDay, { b = b.copy(startEpochDay = it) }, { dialog = null })
         "end" -> DayPickerDialog(b.endEpochDay ?: b.startEpochDay, { b = b.copy(endEpochDay = it) }, { dialog = null })
