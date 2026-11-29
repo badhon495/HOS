@@ -28,7 +28,6 @@ val LocalReducedMotion = staticCompositionLocalOf { false }
 object Motion {
     const val FAST_MS = 120
     const val STANDARD_MS = 160
-    const val PULSE_MS = 300
     const val SCREEN_MS = 340
 
     /** Ported from the prototype's ring transition — cubic-bezier(.2,.7,.3,1). */

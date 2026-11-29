@@ -65,6 +65,14 @@ fun OnboardingScreen(app: HosApplication) {
     var goalWhy by remember { mutableStateOf("") }
     var goalEmoji by remember { mutableStateOf("target") }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            scope.launch { app.prefs.set(Keys.backupTreeUri, uri.toString()) }
+        }
+    }
+
     fun finish() = scope.launch {
         val money = app.database.moneyDao()
         app.prefs.set(Keys.currencySymbol, symbol.ifBlank { "৳" })
@@ -72,6 +80,7 @@ fun OnboardingScreen(app: HosApplication) {
             money.upsertWallet(Wallet(name = walletName.ifBlank { "Cash" }, emoji = "wallet", color = 4, initialMinor = balance.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0))
         }
         if (goalTitle.isNotBlank()) app.database.habitDao().upsertGoal(LifeGoal(title = goalTitle.trim(), why = goalWhy.trim(), emoji = goalEmoji, color = 3))
+        app.prefs.set(Keys.autoBackup, true)
         app.prefs.set(Keys.hasSeenOnboarding, true)
     }
 
@@ -90,6 +99,14 @@ fun OnboardingScreen(app: HosApplication) {
                                 HosChip(l, settings.themeMode == m, { scope.launch { app.prefs.set(Keys.themeMode, m.name) } })
                             }
                         }
+                        Spacer(Modifier.height(20.dp))
+                        Text("Daily backup is on", color = c.dim, fontSize = 13.sp)
+                        Text(
+                            if (settings.backupTreeUri.isEmpty()) "Saved on this phone only. Pick a folder (e.g. Drive or SD card) so a lost phone doesn't lose your data."
+                            else "Saving to ${android.net.Uri.parse(settings.backupTreeUri).lastPathSegment?.substringAfterLast(':')?.ifBlank { null } ?: "your folder"}",
+                            fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                        )
+                        PillButton(if (settings.backupTreeUri.isEmpty()) "Choose backup folder" else "Change folder", { pickFolder.launch(null) }, style = PillStyle.OUTLINE)
                     }
                     1 -> {
                         IconBadge("wallet", HosTheme.colors.sage, 80.dp)

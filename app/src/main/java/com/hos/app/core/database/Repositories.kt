@@ -298,9 +298,9 @@ class HabitRepository(private val context: Context, val dao: HabitDao, private v
             HabitMath.isDoneValue(h, dao.entry(habitId, day)?.value)
         when {
             wanted && existing.isEmpty() -> {
-                if (moneyDao.activeWalletCount(src!!) == 0 || moneyDao.activeWalletCount(dst!!) == 0) return
+                if (moneyDao.activeWalletCount(src) == 0 || moneyDao.activeWalletCount(dst) == 0) return
                 moneyDao.upsertTxn(
-                    Txn(type = TxnType.TRANSFER, amountMinor = amount!!, walletId = src, toWalletId = dst, title = "${h.name} reward",
+                    Txn(type = TxnType.TRANSFER, amountMinor = amount, walletId = src, toWalletId = dst, title = "${h.name} reward",
                         tags = "habit", epochMillis = from + 12 * 3_600_000L, rewardHabitId = habitId),
                 )
             }
@@ -524,7 +524,7 @@ class TaskRepository(
             // A time or a repeat with no date means starting today (or on the start day).
             if (due == null && (minute != null || unit != null)) due = start ?: today
             // Due before the start makes no sense: the due date moves to the start, as in the editor.
-            if (start != null && due != null) due = maxOf(due!!, start!!)
+            if (start != null && due != null) due = maxOf(due, start)
             val title = words.filterIndexed { j, _ -> !used[j] }.joinToString(" ")
             return QuickAdd(title, priority, due, tags.joinToString(","), minute, unit, every, start)
         }

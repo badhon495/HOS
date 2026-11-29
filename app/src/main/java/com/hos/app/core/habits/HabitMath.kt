@@ -82,7 +82,7 @@ object HabitMath {
     }
 
     /** Whether [day] is one of the habit's scheduled weekdays (epoch day 0 was a Thursday). */
-    fun isScheduled(habit: Habit, day: Long): Boolean = habit.scheduleDays and (1 shl Math.floorMod(day + 3, 7).toInt()) != 0
+    fun isScheduled(habit: Habit, day: Long): Boolean = habit.scheduleDays and (1 shl Math.floorMod(day + 3, 7)) != 0
 
     /** "Times per day" habits: measurable, at least N, counted in "times"; a tap adds one. */
     fun isCounter(habit: Habit): Boolean =
@@ -103,7 +103,7 @@ object HabitMath {
 
     /** Once a week from now on; a reminder, if set, fires only on today's weekday. */
     fun graduated(h: Habit, today: Long): Habit =
-        h.copy(freqNum = 1, freqDen = 7, reminderDays = 1 shl Math.floorMod(today + 3, 7).toInt())
+        h.copy(freqNum = 1, freqDen = 7, reminderDays = 1 shl Math.floorMod(today + 3, 7))
 
     const val GRADUATE_DAYS = 60
 

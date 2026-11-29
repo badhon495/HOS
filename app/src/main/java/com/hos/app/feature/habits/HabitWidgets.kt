@@ -161,11 +161,6 @@ fun EntryDialog(
 }
 
 @Composable
-fun ScoreLabel(stats: HabitStats, modifier: Modifier = Modifier) {
-    Text("${(stats.scoreToday * 100).toInt()}%", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = HosTheme.colors.text, modifier = modifier)
-}
-
-@Composable
 fun HabitMeta(text: String) {
     Text(text, fontSize = 12.sp, color = HosTheme.colors.faint, maxLines = 1, modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
 }

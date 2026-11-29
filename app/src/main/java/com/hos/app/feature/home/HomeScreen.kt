@@ -345,9 +345,9 @@ private fun DayHeader(today: Long, s: HomeUiState) {
             )
             Text(
                 when {
-                    total == 0 -> "Nothing scheduled today"
-                    done == total -> "All $total done today"
-                    else -> "$done of $total done today"
+                    s.settings.backupTreeUri.isEmpty() -> "Backup folder not set up"
+                    s.settings.lastBackupAt > 0 -> "Last backup ${com.hos.app.core.time.Dates.relativeDay(com.hos.app.core.time.Dates.dayOf(s.settings.lastBackupAt))}"
+                    else -> "Never backed up"
                 },
                 fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp),
             )

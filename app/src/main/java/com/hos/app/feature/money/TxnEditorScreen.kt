@@ -262,7 +262,7 @@ fun TxnEditorScreen(
                         HosChip(w.wallet.name, w.wallet.id == toWalletId, { toWalletId = w.wallet.id }, icon = w.wallet.emoji)
                     }
                 }
-                if (crossCurrency) HosTextField(toAmount, { toAmount = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Amount received (${toWallet!!.currency})",
+                if (crossCurrency) HosTextField(toAmount, { toAmount = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Amount received (${toWallet.currency})",
                     keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
             } else {
                 Text("Category", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))

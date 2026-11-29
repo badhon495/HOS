@@ -79,7 +79,7 @@ fun HomeLayoutScreen(app: HosApplication, onBack: () -> Unit) {
                 ) {
                     Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                         Text(card.title, fontSize = 15.sp, color = if (off) c.faint else c.text)
-                        if (off) Text("${card.feature!!.title} is switched off", fontSize = 12.sp, color = c.faint)
+                        if (off) Text("${card.feature.title} is switched off", fontSize = 12.sp, color = c.faint)
                     }
                     IconAction(HosIcons.ChevronUp, "Move ${card.title} up", {
                         if (i > 0) save(cards.toMutableList().also { it.add(i - 1, it.removeAt(i)) })

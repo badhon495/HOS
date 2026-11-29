@@ -141,8 +141,6 @@ fun periodLabel(month: LocalDate, startDay: Int): String =
 /** Current period opens on today, past periods on their last day, future ones on their first. */
 fun defaultDay(start: Long, endExclusive: Long, today: Long): Long = today.coerceIn(start, endExclusive - 1)
 
-fun cycleMillis(c: Cycle) = Dates.startOfDay(c.startDay) to Dates.startOfDay(c.endDayExclusive)
-
 /** Live progress for every budget; one indexed range query per budget cycle. */
 @OptIn(ExperimentalCoroutinesApi::class)
 fun observeBudgetProgress(app: HosApplication, today: Long): Flow<List<BudgetProgress>> {
