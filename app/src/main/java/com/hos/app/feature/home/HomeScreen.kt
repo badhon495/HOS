@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -168,13 +168,14 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
     val snackbar = LocalSnackbar.current
     var entryFor by remember { mutableStateOf<HabitStats?>(null) }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().background(c.bg).statusBarsPadding().revealWhenLoaded(s.isLoaded), // content scrolls under bg, not the clock
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+    // Plain Column, not LazyColumn: Home is ~10 bounded cards, and a lazy list rebuilt (and re-queried) each card on every scroll back into view.
+    Column(
+        modifier = Modifier.fillMaxSize().background(c.bg).statusBarsPadding().revealWhenLoaded(s.isLoaded) // content scrolls under bg, not the clock
+            .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
     ) {
         // 1. The day: date + one bar for everything scheduled today
-        item(key = "day") { DayHeader(vm.today, s) }
-        if (s.settings.focusTaskId != 0L) item(key = "focus") {
+        androidx.compose.runtime.key("day") { DayHeader(vm.today, s) }
+        if (s.settings.focusTaskId != 0L) androidx.compose.runtime.key("focus") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 16.dp).fillMaxWidth().clip(ListRowShape).background(c.sageSoft)
@@ -187,7 +188,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
         HomeCard.visible(s.settings).forEach { card ->
             when (card) {
                 HomeCard.SHORTCUTS -> {
-                    item(key = "quick") {
+                    androidx.compose.runtime.key("quick") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 16.dp)) {
                             // Evenings plan tomorrow; until 3 pm, plan the day itself.
                             val evening = java.time.LocalTime.now().hour >= 15
@@ -198,14 +199,14 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                         }
                 }
                 }
-                HomeCard.QUICK_ADD -> item(key = "quickadd") { QuickAddBox(app, nav, Modifier.padding(top = 16.dp)) }
+                HomeCard.QUICK_ADD -> androidx.compose.runtime.key("quickadd") { QuickAddBox(app, nav, Modifier.padding(top = 16.dp)) }
                 HomeCard.PLAN -> {
-                    item(key = "plan") {
+                    androidx.compose.runtime.key("plan") {
                         com.hos.app.feature.plan.TodayPlanCard(app, s.settings, vm.today, { nav.navigate(Routes.plan(vm.today)) }, Modifier.padding(top = 16.dp))
                 }
                 }
                 HomeCard.BALANCE -> {
-                    item(key = "money") {
+                    androidx.compose.runtime.key("money") {
                         val sd = s.settings.monthStartDay
                         val month = if (sd > 1) "since " + Dates.shortDate(com.hos.app.core.money.MoneyPeriod.start(com.hos.app.core.money.MoneyPeriod.monthOf(vm.today, sd), sd))
                             else LocalDate.ofEpochDay(vm.today).month.getDisplayName(TextStyle.FULL, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
@@ -246,17 +247,17 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                 }
                 }
                 HomeCard.FORECAST -> {
-                    item(key = "forecast") { ForecastCard(app, s.settings, s.totalMinor, vm.today, Modifier.padding(top = 16.dp)) }
+                    androidx.compose.runtime.key("forecast") { ForecastCard(app, s.settings, s.totalMinor, vm.today, Modifier.padding(top = 16.dp)) }
                 }
                 HomeCard.FAVORITES -> {
-                    item(key = "favorites") { com.hos.app.feature.budget.FavoritesRow(app, s.settings, Modifier.padding(top = 16.dp)) }
+                    androidx.compose.runtime.key("favorites") { com.hos.app.feature.budget.FavoritesRow(app, s.settings, Modifier.padding(top = 16.dp)) }
                 }
                 HomeCard.RECENT -> {
                     if (s.recent.isNotEmpty()) {
-                        item(key = "recentTitle") {
+                        androidx.compose.runtime.key("recentTitle") {
                             SectionTitle("Recent transactions", Modifier.padding(top = 6.dp), action = "See all", onAction = { nav.navigate(Routes.BUDGET) { launchSingleTop = true } })
                         }
-                        item(key = "recent") {
+                        androidx.compose.runtime.key("recent") {
                             Group {
                                 s.recent.forEach { row ->
                                     Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) { TxnLine(row, s.settings) { nav.navigate(Routes.txn(id = row.txn.id)) } }
@@ -266,14 +267,14 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                 }
                 }
                 HomeCard.CHECKIN -> {
-                    item(key = "checkin") { com.hos.app.feature.checkin.DailyCheckIn(app, vm.today, Modifier.padding(top = 16.dp), onHistory = { nav.navigate(Routes.MOODS) }) }
+                    androidx.compose.runtime.key("checkin") { com.hos.app.feature.checkin.DailyCheckIn(app, vm.today, Modifier.padding(top = 16.dp), onHistory = { nav.navigate(Routes.MOODS) }) }
                 }
-                HomeCard.OVERDUE -> item(key = "overdue") { OverdueCard(app, vm.today, Modifier.padding(top = 16.dp)) { nav.navigate(Routes.TASKS) { launchSingleTop = true } } }
+                HomeCard.OVERDUE -> androidx.compose.runtime.key("overdue") { OverdueCard(app, vm.today, Modifier.padding(top = 16.dp)) { nav.navigate(Routes.TASKS) { launchSingleTop = true } } }
                 HomeCard.TASKS -> {
-                    item(key = "taskTitle") {
+                    androidx.compose.runtime.key("taskTitle") {
                         SectionTitle("Tasks", Modifier.padding(top = 6.dp), action = "New task", onAction = { nav.navigate(Routes.taskEdit()) })
                 }
-                item(key = "tasks") {
+                androidx.compose.runtime.key("tasks") {
                     Group {
                         if (s.topTasks.isEmpty()) {
                             Text("Nothing due today.", color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
@@ -292,16 +293,16 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                 }
                 }
                 HomeCard.HABITS -> {
-                    item(key = "habitTitle") {
+                    androidx.compose.runtime.key("habitTitle") {
                         SectionTitle("Habits", Modifier.padding(top = 6.dp), action = "All habits", onAction = { nav.navigate(Routes.HABITS) { launchSingleTop = true } })
                 }
                 if (!s.hasHabits) {
-                    item(key = "habitEmpty") {
+                    androidx.compose.runtime.key("habitEmpty") {
                         EmptyState("growth", "No habits yet", "Habits live under a life goal. Start with what matters to you.", action = "Create a goal",
                             onAction = { nav.navigate(Routes.goalEdit(thenHabit = true)) })
                     }
                 } else {
-                    item(key = "habits") {
+                    androidx.compose.runtime.key("habits") {
                         Group {
                             if (s.topHabits.isEmpty()) {
                                 Text("No habits due today.", color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
