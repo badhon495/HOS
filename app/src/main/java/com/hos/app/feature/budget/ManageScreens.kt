@@ -61,6 +61,7 @@ import com.hos.app.ui.HosIcons
 import com.hos.app.ui.HosTextField
 import com.hos.app.ui.IconAction
 import com.hos.app.ui.LocalSnackbar
+import com.hos.app.ui.EmptyState
 import com.hos.app.ui.ScreenHeader
 import com.hos.app.ui.Segmented
 import com.hos.app.ui.SwitchRow
@@ -257,7 +258,7 @@ fun CategoriesScreen(app: HosApplication, onBack: () -> Unit) {
 }
 
 @Composable
-fun RecurringScreen(app: HosApplication, onBack: () -> Unit) {
+fun RecurringScreen(app: HosApplication, onBack: () -> Unit, onNewRecord: () -> Unit) {
     val c = HosTheme.colors
     val dao = app.database.moneyDao()
     val scope = rememberCoroutineScope()
@@ -268,7 +269,10 @@ fun RecurringScreen(app: HosApplication, onBack: () -> Unit) {
         // Price changes: compare the two newest records each rule generated (they may have been edited).
         val lastTwo by produceState(emptyMap<Long, List<Long>>(), list) { value = list.associate { it.id to dao.lastRecurringAmounts(it.id) } }
         LazyColumn(contentPadding = PaddingValues(16.dp)) {
-            if (list.isEmpty()) item { Text("Set \"Repeat\" when adding a record to make it recurring.", color = c.faint, fontSize = 13.sp) }
+            if (list.isEmpty()) item {
+                EmptyState("receipt", "No subscriptions or bills", "Set \"Repeat\" when adding a record and it shows up here, added by itself when due.",
+                    action = "New repeating record", onAction = onNewRecord)
+            }
             val ongoing = list.filter { it.endMillis == null || it.endMillis > System.currentTimeMillis() }
             val out = ongoing.filter { it.type == TxnType.EXPENSE }.sumOf { com.hos.app.core.money.BudgetMath.monthlyEquivalent(it.amountMinor, it.unit, it.every) }
             val inc = ongoing.filter { it.type == TxnType.INCOME }.sumOf { com.hos.app.core.money.BudgetMath.monthlyEquivalent(it.amountMinor, it.unit, it.every) }

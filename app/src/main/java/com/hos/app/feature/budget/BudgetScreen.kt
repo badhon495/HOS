@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -225,6 +226,7 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
         } else {
             ScreenHeader("Budget") {
                 IconAction(HosIcons.Search, "Search") { searching = !searching; if (!searching) query = "" }
+                if (tab == 2) ShareReportAction(s, vm)
                 if (tab == 3) IconAction(HosIcons.Plus, "New debt") { debt = Debt(person = "", amountMinor = 0, iOwe = false) }
                 else if (tab != 1) IconAction(HosIcons.Plus, "New record") { nav.navigate(Routes.txn()) }
                 Box {
@@ -289,7 +291,8 @@ private fun WalletTile(w: WalletBalance, settings: AppSettings) {
     val amount = (if (foreign) w.wallet.currency + " " else "") +
         com.hos.app.core.money.Money.format(w.balance, if (foreign) "" else settings.currencySymbol, settings.symbolAfter, settings.privacyMode)
     Column(
-        Modifier.width(132.dp).clip(RoundedCornerShape(16.dp)).background(c.surface).padding(12.dp),
+        // Grows with the amount (large fonts, big balances): money is never cut off.
+        Modifier.widthIn(min = 132.dp, max = 260.dp).width(androidx.compose.foundation.layout.IntrinsicSize.Max).clip(RoundedCornerShape(16.dp)).background(c.surface).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -299,7 +302,7 @@ private fun WalletTile(w: WalletBalance, settings: AppSettings) {
         Column {
             if (w.wallet.kind == WalletKind.SAVINGS) Text("Savings", fontSize = 10.sp, color = c.sage)
             Text(
-                amount, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                amount, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, softWrap = true,
                 color = when { w.wallet.isHidden -> c.faint; w.balance < 0 -> c.terra; else -> c.text },
             )
         }
@@ -429,6 +432,8 @@ private fun LazyListScope.recordsTab(
             }
             DayStrip(s.periodStart, s.periodEnd, s.day, vm.today, s.records.mapTo(HashSet()) { Dates.dayOf(it.txn.epochMillis) }, vm::selectDay)
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)) {
+                // The totals follow the selected day, so say which scope they cover.
+                Text(s.day?.let { Dates.relativeDay(it) } ?: "All of ${periodLabel(s.month, s.startDay)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.dim, modifier = Modifier.padding(bottom = 6.dp))
                 Row(Modifier.fillMaxWidth()) {
                     Summary("Income", s.settings.money(inc), c.sage, Modifier.weight(1f))
                     Summary("Expense", s.settings.money(exp), c.terra, Modifier.weight(1f))
@@ -593,28 +598,31 @@ private fun insightText(i: Insight, settings: AppSettings): Triple<String, Color
     }
 }
 
+/** Top-bar share for the Stats tab: renders this period's report as an image and opens the share sheet. */
+@Composable
+private fun ShareReportAction(s: BudgetUiState, vm: BudgetViewModel) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    IconAction(HosIcons.Share, if (busy) "Preparing report" else "Share monthly report") {
+        if (busy) return@IconAction
+        busy = true
+        scope.launch {
+            runCatching {
+                val label = periodLabel(s.month, s.startDay)
+                val data = com.hos.app.core.report.MonthlyReport.gather(vm.app, s.month, s.startDay, label)
+                val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    com.hos.app.core.report.MonthlyReport.render(data, s.settings.currencySymbol, s.settings.symbolAfter)
+                }
+                com.hos.app.core.report.MonthlyReport.share(context, bmp, "hos-report-${s.month}")
+            }
+            busy = false
+        }
+    }
+}
+
 private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
     item(key = "month") { MonthSwitcher(s.month, s.startDay, vm::shiftMonth) }
-    item(key = "report") {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
-        var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-        PillButton(if (busy) "Preparing…" else "Share monthly report", {
-            if (busy) return@PillButton
-            busy = true
-            scope.launch {
-                runCatching {
-                    val label = periodLabel(s.month, s.startDay)
-                    val data = com.hos.app.core.report.MonthlyReport.gather(vm.app, s.month, s.startDay, label)
-                    val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        com.hos.app.core.report.MonthlyReport.render(data, s.settings.currencySymbol, s.settings.symbolAfter)
-                    }
-                    com.hos.app.core.report.MonthlyReport.share(context, bmp, "hos-report-${s.month}")
-                }
-                busy = false
-            }
-        }, Modifier.fillMaxWidth().padding(bottom = 12.dp), PillStyle.TONAL, icon = HosIcons.Chart)
-    }
     val insights = run {
         val curEnd = minOf(s.periodEnd, vm.today + 1)
         val prevStart = MoneyPeriod.start(s.month.minusMonths(1), s.startDay)
@@ -674,7 +682,7 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
                         "On good-mood days you spend ${s.settings.money(p.good)} a day; on bad-mood days ${s.settings.money(p.bad)}."
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-                    IconBadge(if (p is com.hos.app.core.insights.Pattern.HabitMood || p is com.hos.app.core.insights.Pattern.TasksMood) "heart" else "sparkles", c.sage, size = 30.dp)
+                    IconBadge(if (p is com.hos.app.core.insights.Pattern.HabitMood || p is com.hos.app.core.insights.Pattern.TasksMood) "heart" else "growth", c.sage, size = 30.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(text, fontSize = 13.sp, color = c.dim)
                 }
@@ -719,20 +727,26 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
         val c = HosTheme.colors
         val dao = vm.app.database.moneyDao()
         // Last 12 period ends, the final point being "now" for the current period.
-        val months = (11 downTo 0).map { s.month.minusMonths(it.toLong()) }
-        val points by androidx.compose.runtime.produceState(emptyList<com.hos.app.core.money.NetWorthPoint>(), s.month, s.startDay, s.records, s.wallets) {
+        val history by androidx.compose.runtime.produceState(emptyList<Pair<LocalDate, com.hos.app.core.money.NetWorthPoint>>(), s.month, s.startDay, s.records, s.wallets) {
             val now = System.currentTimeMillis()
+            val txns = dao.allTxns()
+            val first = txns.minOfOrNull { it.epochMillis } ?: now
+            // Start at the first record (at least two points for a line): earlier months would just repeat today's balance.
+            val all = (11 downTo 0).map { s.month.minusMonths(it.toLong()) }
+            val months = all.filterIndexed { i, m -> i >= all.size - 2 || Dates.startOfDay(MoneyPeriod.end(m, s.startDay)) > first }
             val moments = months.map { minOf(Dates.startOfDay(MoneyPeriod.end(it, s.startDay)), now) }
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                com.hos.app.core.money.NetWorth.history(dao.wallets(), dao.allTxns(), dao.allDebts(), moments)
+                months.zip(com.hos.app.core.money.NetWorth.history(dao.wallets(), txns, dao.allDebts(), moments))
             }
         }
+        val months = history.map { it.first }
+        val points = history.map { it.second }
         if (points.isNotEmpty()) HosCard(Modifier.padding(top = 12.dp)) {
             val last = points.last()
-            Text("Net worth · 12 months", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text("Net worth · ${months.size} months", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             Text(s.settings.money(last.total), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = if (last.total < 0) c.terra else c.text, modifier = Modifier.padding(top = 4.dp))
             val change = last.total - points.first().total
-            Text("${s.settings.money(change, signed = true)} over the year", fontSize = 12.sp, color = if (change < 0) c.terra else c.sage)
+            Text("${s.settings.money(change, signed = true)} " + if (months.size >= 12) "over the year" else "since ${months.first().month.name.take(3).lowercase().replaceFirstChar(Char::uppercase)}", fontSize = 12.sp, color = if (change < 0) c.terra else c.sage)
             Spacer(Modifier.height(12.dp))
             Lines(
                 listOf(c.sage to points.map { it.total }, c.sageMid.copy(alpha = 0.7f) to points.map { it.savings }),

@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.border
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -83,158 +85,158 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     val color = paletteColor(h.color)
     val goal = goals.firstOrNull { it.id == h.goalId }
 
-    LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
-        item {
-            ScreenHeader(h.name, subtitle = listOfNotNull(goal?.title, HabitMath.frequencyLabel(h)).joinToString(" · "), onBack = { nav.popBackStack() }) {
-                IconAction(HosIcons.Edit, "Edit habit") { nav.navigate(Routes.habitEdit(id = h.id)) }
-            }
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        ScreenHeader(h.name, subtitle = listOfNotNull(goal?.title, HabitMath.frequencyLabel(h)).joinToString(" · "), onBack = { nav.popBackStack() }) {
+            IconAction(HosIcons.Edit, "Edit habit") { nav.navigate(Routes.habitEdit(id = h.id)) }
         }
-        item {
-            HosCard {
-                Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                    val monthAgo = stats.scoreAt(today - 30)
-                    val delta = ((stats.scoreToday - monthAgo) * 100).toInt()
-                    Big("${(stats.scoreToday * 100).toInt()}%", "strength", "${if (delta >= 0) "+$delta" else "$delta"} this month")
-                    Big("${stats.currentStreak}", "current streak", null)
-                    Big("${stats.bestStreak}", "best streak", null)
-                    Big("${stats.completed.count { it }}", "total", null)
-                }
-                if (h.question.isNotBlank()) Text(h.question, color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-            }
-        }
-
-        if (HabitMath.canGraduate(stats) && !graduateDismissed) item {
-            HosCard(Modifier.padding(top = 12.dp)) {
-                Text("This habit looks like part of you now", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                Text("Done on most days for two months. Switch to a weekly check so you rely on yourself, not the app. You can change it back in Edit.",
-                    fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
-                    PillButton("Check weekly", { app.applicationScope.launch { app.habits.saveHabit(HabitMath.graduated(h, today)) } })
-                    PillButton("Not now", { graduateDismissed = true }, style = PillStyle.OUTLINE)
-                }
-            }
-        }
-
-        item { SectionTitle("Strength") }
-        item {
-            HosCard {
-                Segmented(listOf("1M", "3M", "1Y"), range, { range = it })
-                Spacer(Modifier.height(12.dp))
-                val days = when (range) { 0 -> 30; 1 -> 90; else -> 365 }
-                ScoreChart(stats, today, days, color)
-            }
-        }
-
-        item { SectionTitle("History") }
-        item {
-            HosCard {
-                Heatmap(stats, today, settings.firstDayOfWeek, onTap = { d -> if (h.kind == com.hos.app.core.database.HabitKind.YES_NO) app.applicationScope.launch { app.habits.toggle(h.id, d) } else entryDay = d },
-                    onLong = { entryDay = it })
-                Text("Tap to toggle · long-press for notes and skip", fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(top = 8.dp))
-            }
-        }
-        item {
-            val pattern by androidx.compose.runtime.produceState<com.hos.app.core.habits.HabitPattern?>(null, stats) {
-                value = com.hos.app.core.habits.HabitInsights.pattern(stats::completedAt, stats.from, today, dao.entries(h.id))
-            }
-            val p = pattern ?: return@item
-            if (p.weekdayRates.all { it == null } && p.usualMinute == null) return@item
-            val names = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-            HosCard(Modifier.padding(top = 12.dp)) {
-                Text("Patterns", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = c.text)
-                if (p.weekdayRates.any { it != null }) {
-                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                        p.weekdayRates.forEachIndexed { i, r ->
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                Box(Modifier.width(18.dp).height(60.dp), contentAlignment = Alignment.BottomCenter) {
-                                    Box(Modifier.fillMaxWidth().height((60 * (r ?: 0.0)).dp.coerceAtLeast(2.dp)).clip(RoundedCornerShape(4.dp))
-                                        .background(if (i == p.best) color else if (i == p.worst) c.terra else color.copy(alpha = 0.45f)))
-                                }
-                                Text(names[i], fontSize = 10.sp, color = c.faint)
-                            }
-                        }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
+            item {
+                HosCard {
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        val monthAgo = stats.scoreAt(today - 30)
+                        val delta = ((stats.scoreToday - monthAgo) * 100).toInt()
+                        Big("${(stats.scoreToday * 100).toInt()}%", "strength", "${if (delta >= 0) "+$delta" else "$delta"} this month")
+                        Big("${stats.currentStreak}", "current streak", null)
+                        Big("${stats.bestStreak}", "best streak", null)
+                        Big("${stats.completed.count { it }}", "total", null)
                     }
-                    if (p.best != null && p.worst != null && p.best != p.worst) Text(
-                        "Strongest on ${names[p.best!!]}s (${((p.weekdayRates[p.best!!] ?: 0.0) * 100).toInt()}%), most often missed on ${names[p.worst!!]}s (${((p.weekdayRates[p.worst!!] ?: 0.0) * 100).toInt()}%).",
-                        fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 8.dp),
-                    )
+                    if (h.question.isNotBlank()) Text(h.question, color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
                 }
-                p.usualMinute?.let { Text("Usually done around ${Dates.time(it)}.", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp)) }
             }
-        }
-        item {
-            val notes by remember { app.database.habitDao().observeMoods() }.collectAsStateWithLifecycle(emptyList())
-            com.hos.app.feature.checkin.moodPattern(stats, notes)?.takeIf { settings.on(com.hos.app.core.datastore.Feature.CHECKIN) }?.let { (on, off) ->
+
+            if (HabitMath.canGraduate(stats) && !graduateDismissed) item {
                 HosCard(Modifier.padding(top = 12.dp)) {
-                    Text("Mood", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = c.text)
-                    Text(
-                        "Days you did it: %.1f / 5 · other days: %.1f / 5".format(on, off),
-                        fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp),
-                    )
-                    val diff = on - off
-                    if (kotlin.math.abs(diff) >= 0.3) Text(
-                        if (diff > 0) "You tend to feel better on days you do this." else "Your mood is usually lower on days you do this.",
-                        fontSize = 12.sp, color = if (diff > 0) c.sage else c.faint, modifier = Modifier.padding(top = 2.dp),
-                    )
+                    Text("This habit looks like part of you now", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                    Text("Done on most days for two months. Switch to a weekly check so you rely on yourself, not the app. You can change it back in Edit.",
+                        fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+                        PillButton("Check weekly", { app.applicationScope.launch { app.habits.saveHabit(HabitMath.graduated(h, today)) } })
+                        PillButton("Not now", { graduateDismissed = true }, style = PillStyle.OUTLINE)
+                    }
                 }
             }
-        }
 
-        item { SectionTitle("By weekday") }
-        item { HosCard { WeekdayBars(stats, today, color) } }
-
-        if (stats.streaks.isNotEmpty()) {
-            item { SectionTitle("Best streaks") }
+            item { SectionTitle("Strength") }
             item {
                 HosCard {
-                    val best = stats.streaks.sortedByDescending { it.last - it.first }.take(5)
-                    val max = (best.first().last - best.first().first + 1).toFloat()
-                    best.forEach { s ->
-                        val len = (s.last - s.first + 1).toInt()
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-                            Text(Dates.shortDate(s.first), fontSize = 11.sp, color = c.faint, modifier = Modifier.width(78.dp))
-                            Box(Modifier.weight(1f)) {
-                                Box(
-                                    Modifier.fillMaxWidth(len / max).height(18.dp).clip(RoundedCornerShape(9.dp)).background(color.copy(alpha = 0.8f)),
-                                    contentAlignment = Alignment.Center,
-                                ) { Text("$len", fontSize = 11.sp, color = c.onSage, fontWeight = FontWeight.SemiBold) }
+                    Segmented(listOf("1M", "3M", "1Y"), range, { range = it })
+                    Spacer(Modifier.height(12.dp))
+                    val days = when (range) { 0 -> 30; 1 -> 90; else -> 365 }
+                    ScoreChart(stats, today, days, color)
+                }
+            }
+
+            item { SectionTitle("History") }
+            item {
+                HosCard {
+                    Heatmap(stats, today, settings.firstDayOfWeek, onTap = { d -> if (h.kind == com.hos.app.core.database.HabitKind.YES_NO) app.applicationScope.launch { app.habits.toggle(h.id, d) } else entryDay = d },
+                        onLong = { entryDay = it })
+                    Text("Tap to toggle · long-press for notes and skip", fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+            item {
+                val pattern by androidx.compose.runtime.produceState<com.hos.app.core.habits.HabitPattern?>(null, stats) {
+                    value = com.hos.app.core.habits.HabitInsights.pattern(stats::completedAt, stats.from, today, dao.entries(h.id))
+                }
+                val p = pattern ?: return@item
+                if (p.weekdayRates.all { it == null } && p.usualMinute == null) return@item
+                val names = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+                HosCard(Modifier.padding(top = 12.dp)) {
+                    Text("Patterns", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = c.text)
+                    if (p.weekdayRates.any { it != null }) {
+                        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                            p.weekdayRates.forEachIndexed { i, r ->
+                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                    Box(Modifier.width(18.dp).height(60.dp), contentAlignment = Alignment.BottomCenter) {
+                                        Box(Modifier.fillMaxWidth().height((60 * (r ?: 0.0)).dp.coerceAtLeast(2.dp)).clip(RoundedCornerShape(4.dp))
+                                            .background(if (i == p.best) color else if (i == p.worst) c.terra else color.copy(alpha = 0.45f)))
+                                    }
+                                    Text(names[i], fontSize = 10.sp, color = c.faint)
+                                }
                             }
-                            Text(Dates.shortDate(s.last), fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(start = 6.dp).width(78.dp))
                         }
+                        if (p.best != null && p.worst != null && p.best != p.worst) Text(
+                            "Strongest on ${names[p.best!!]}s (${((p.weekdayRates[p.best!!] ?: 0.0) * 100).toInt()}%), most often missed on ${names[p.worst!!]}s (${((p.weekdayRates[p.worst!!] ?: 0.0) * 100).toInt()}%).",
+                            fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
+                    p.usualMinute?.let { Text("Usually done around ${Dates.time(it)}.", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp)) }
                 }
             }
-        }
-
-        if (notes.isNotEmpty()) {
-            item { SectionTitle("Notes") }
             item {
-                HosCard {
-                    notes.forEachIndexed { i, e ->
-                        Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Edit note") { entryDay = e.epochDay }.padding(vertical = 8.dp)) {
-                            Text(Dates.relativeDay(e.epochDay), fontSize = 12.sp, color = c.faint)
-                            Text(e.notes, fontSize = 14.sp, color = c.text)
-                        }
-                        if (i < notes.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+                val notes by remember { app.database.habitDao().observeMoods() }.collectAsStateWithLifecycle(emptyList())
+                com.hos.app.feature.checkin.moodPattern(stats, notes)?.takeIf { settings.on(com.hos.app.core.datastore.Feature.CHECKIN) }?.let { (on, off) ->
+                    HosCard(Modifier.padding(top = 12.dp)) {
+                        Text("Mood", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = c.text)
+                        Text(
+                            "Days you did it: %.1f / 5 · other days: %.1f / 5".format(on, off),
+                            fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp),
+                        )
+                        val diff = on - off
+                        if (kotlin.math.abs(diff) >= 0.3) Text(
+                            if (diff > 0) "You tend to feel better on days you do this." else "Your mood is usually lower on days you do this.",
+                            fontSize = 12.sp, color = if (diff > 0) c.sage else c.faint, modifier = Modifier.padding(top = 2.dp),
+                        )
                     }
                 }
             }
-        }
 
-        item { SectionTitle("Tasks for this habit", action = "Add", onAction = { nav.navigate(Routes.taskEdit(habitId = h.id)) }) }
-        if (tasks.isEmpty()) {
-            item { Text("Break this habit into concrete tasks, e.g. \"Buy running shoes\".", fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
-        }
-        tasks.forEach { row ->
-            item(key = "t${row.task.id}") {
-                Box(Modifier.padding(vertical = 3.dp)) {
-                    TaskRowContent(row, today, onToggle = {
-                        app.applicationScope.launch { if (row.task.completedAt == null) app.tasks.complete(row.task) else app.tasks.uncomplete(row.task) }
-                    }, onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) })
+            item { SectionTitle("By weekday") }
+            item { HosCard { WeekdayBars(stats, today, color) } }
+
+            if (stats.streaks.isNotEmpty()) {
+                item { SectionTitle("Best streaks") }
+                item {
+                    HosCard {
+                        val best = stats.streaks.sortedByDescending { it.last - it.first }.take(5)
+                        val max = (best.first().last - best.first().first + 1).toFloat()
+                        best.forEach { s ->
+                            val len = (s.last - s.first + 1).toInt()
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                                Text(Dates.shortDate(s.first), fontSize = 11.sp, color = c.faint, modifier = Modifier.width(78.dp))
+                                Box(Modifier.weight(1f)) {
+                                    Box(
+                                        Modifier.fillMaxWidth(len / max).height(18.dp).clip(RoundedCornerShape(9.dp)).background(color.copy(alpha = 0.8f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) { Text("$len", fontSize = 11.sp, color = c.onSage, fontWeight = FontWeight.SemiBold) }
+                                }
+                                Text(Dates.shortDate(s.last), fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(start = 6.dp).width(78.dp))
+                            }
+                        }
+                    }
                 }
             }
+
+            if (notes.isNotEmpty()) {
+                item { SectionTitle("Notes") }
+                item {
+                    HosCard {
+                        notes.forEachIndexed { i, e ->
+                            Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Edit note") { entryDay = e.epochDay }.padding(vertical = 8.dp)) {
+                                Text(Dates.relativeDay(e.epochDay), fontSize = 12.sp, color = c.faint)
+                                Text(e.notes, fontSize = 14.sp, color = c.text)
+                            }
+                            if (i < notes.lastIndex) Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+                        }
+                    }
+                }
+            }
+
+            item { SectionTitle("Tasks for this habit") }
+            if (tasks.isEmpty()) {
+                item { Text("Break this habit into concrete tasks, e.g. \"Buy running shoes\".", fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
+            }
+            tasks.forEach { row ->
+                item(key = "t${row.task.id}") {
+                    Box(Modifier.padding(vertical = 3.dp)) {
+                        TaskRowContent(row, today, onToggle = {
+                            app.applicationScope.launch { if (row.task.completedAt == null) app.tasks.complete(row.task) else app.tasks.uncomplete(row.task) }
+                        }, onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) })
+                    }
+                }
+            }
+            item { PillButton("Add task", { nav.navigate(Routes.taskEdit(habitId = h.id)) }, Modifier.padding(top = 10.dp), PillStyle.TONAL, HosIcons.Plus) }
         }
-        item { PillButton("Add task", { nav.navigate(Routes.taskEdit(habitId = h.id)) }, Modifier.padding(top = 10.dp), PillStyle.TONAL, HosIcons.Plus) }
     }
 
     entryDay?.let { d ->
@@ -285,6 +287,15 @@ private fun Heatmap(stats: HabitStats, today: Long, firstDay: Int, onTap: (Long)
     Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
         for (w in weeks - 1 downTo 0) {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.weight(1f)) {
+                // Month label over the week that holds the 1st (and the first column), so the grid has a time axis.
+                val colStart = lastColumnStart - w * 7
+                val monthStart = (0 until 7).map { colStart + it }.firstOrNull { Dates.date(it).dayOfMonth == 1 }
+                val label = when { monthStart != null -> monthStart; w == weeks - 1 -> colStart; else -> null }
+                Text(
+                    label?.let { Dates.date(it).month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) } ?: "",
+                    fontSize = 9.sp, color = c.faint, maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Visible,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
                 for (r in 0 until 7) {
                     val day = lastColumnStart - w * 7 + r
                     val v = stats.computedAt(day)
@@ -296,9 +307,11 @@ private fun Heatmap(stats: HabitStats, today: Long, firstDay: Int, onTap: (Long)
                         done -> color
                         else -> c.track
                     }
+                    val state = when { v == EntryValue.SKIP -> "skipped"; v == EntryValue.YES_AUTO -> "done automatically"; done -> "done"; else -> "not done" }
                     Box(
                         Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(3.dp)).background(bg)
-                            .let { if (day <= today) it.tapAndHold({ onTap(day) }, { onLong(day) }, Dates.shortDate(day)) else it },
+                            .let { if (day == today) it.border(1.5.dp, c.text, RoundedCornerShape(3.dp)) else it }
+                            .let { if (day <= today) it.tapAndHold({ onTap(day) }, { onLong(day) }, Dates.shortDate(day)).semantics { contentDescription = "${if (day == today) "Today" else Dates.shortDate(day)}: $state" } else it.clearAndSetSemantics {} },
                     )
                 }
             }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -203,20 +204,25 @@ fun HosChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, accents: List<Color>? = null) {
     val c = HosTheme.colors
-    Row(modifier.fillMaxWidth().clip(PillShape).background(c.surface).padding(4.dp)) {
+    // Large font scales: equal-width segments would split words, so let them size to their label and scroll.
+    val scroll = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+    Row(
+        modifier.fillMaxWidth().clip(PillShape).background(c.surface)
+            .then(if (scroll) Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier).padding(4.dp),
+    ) {
         options.forEachIndexed { i, label ->
             val sel = i == selected
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .weight(1f)
+                    .then(if (scroll) Modifier.padding(horizontal = 2.dp) else Modifier.weight(1f))
                     .clip(PillShape)
                     .background(if (!sel) Color.Transparent else accents?.get(i)?.copy(alpha = 0.22f) ?: c.sageSoft)
                     .then(if (sel) Modifier.border(1.dp, accents?.get(i) ?: c.sageMid, PillShape) else Modifier)
                     .clickable(role = Role.Tab) { onSelect(i) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 10.dp, horizontal = if (scroll) 14.dp else 0.dp),
             ) {
-                Text(label, fontSize = 13.sp, color = if (sel) accents?.get(i) ?: c.text else c.dim, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                Text(label, maxLines = 1, softWrap = false, fontSize = 13.sp, color = if (sel) accents?.get(i) ?: c.text else c.dim, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }
@@ -320,18 +326,19 @@ fun HosTextField(
 }
 
 @Composable
-fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null) {
+fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null, enabled: Boolean = true) {
     val c = HosTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clip(ListRowShape).clickable(role = Role.Switch) { onChange(!checked) }.padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().clip(ListRowShape).clickable(enabled = enabled, role = Role.Switch) { onChange(!checked) }.padding(vertical = 8.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp, color = c.text)
+            Text(title, fontSize = 14.sp, color = if (enabled) c.text else c.faint)
             if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = c.faint)
         }
         Switch(
-            checked = checked, onCheckedChange = onChange,
+            // Disabled shows off: the stored value is kept, but nothing it promises will happen.
+            checked = checked && enabled, onCheckedChange = onChange, enabled = enabled,
             colors = SwitchDefaults.colors(checkedTrackColor = c.sage, checkedThumbColor = c.onSage, uncheckedTrackColor = c.track, uncheckedBorderColor = c.line),
         )
     }
@@ -396,11 +403,18 @@ fun IconPicker(selected: String, onSelect: (String) -> Unit) {
 fun Modifier.tapAndHold(onClick: () -> Unit, onLongClick: () -> Unit, label: String? = null): Modifier =
     combinedClickable(onClick = onClick, onLongClick = onLongClick, onClickLabel = label)
 
-/** Priority 1..4 → colour (P1 terra … P4 faint). */
+/** [size] that grows with the system font scale only up to [max]×, for text inside fixed-size cells that would clip otherwise. */
+@Composable
+fun cappedSp(size: Float, max: Float = 1.3f): androidx.compose.ui.unit.TextUnit {
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    return (size * minOf(scale, max) / scale).sp
+}
+
+/** Priority 1..4 → colour from the theme's own accents (P1 terra, P2 sage, P3 dim, P4 faint). */
 @Composable
 fun priorityColor(p: Int): Color {
     val c = HosTheme.colors
-    return when (p) { 1 -> c.terra; 2 -> Palette[1]; 3 -> Palette[6]; else -> c.faint }
+    return when (p) { 1 -> c.terra; 2 -> c.sage; 3 -> c.dim; else -> c.faint }
 }
 
 /** Returns a callback that asks for POST_NOTIFICATIONS (Android 13+) when not yet granted. */

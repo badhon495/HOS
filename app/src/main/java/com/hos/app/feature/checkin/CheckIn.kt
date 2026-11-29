@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
@@ -162,51 +163,57 @@ fun MoodCalendarScreen(app: HosApplication, onBack: () -> Unit) {
     val byDay = notes.associateBy { it.epochDay }
     var open by remember { mutableStateOf<Long?>(null) }
     val rated = notes.filter { it.mood > 0 }
-    androidx.compose.foundation.lazy.LazyColumn(
-        Modifier.fillMaxWidth().background(c.bg),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-    ) {
-        item {
-            com.hos.app.ui.ScreenHeader("Mood", subtitle = if (rated.isEmpty()) "No check-ins yet" else "${rated.size} days · average %.1f / 5".format(rated.map { it.mood }.average()), onBack = onBack)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                com.hos.app.ui.IconAction(com.hos.app.ui.HosIcons.ChevronLeft, "Previous year", { year-- })
-                Text("$year", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                com.hos.app.ui.IconAction(com.hos.app.ui.HosIcons.ChevronRight, "Next year", { if (year < java.time.LocalDate.ofEpochDay(today).year) year++ })
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                MOOD_NAMES.forEachIndexed { i, n ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.foundation.layout.Box(Modifier.padding(end = 4.dp).size(10.dp).clip(RoundedCornerShape(3.dp)).background(moodColor(i + 1)))
-                        Text(n, fontSize = 11.sp, color = c.faint)
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        com.hos.app.ui.ScreenHeader("Mood", subtitle = if (rated.isEmpty()) "No check-ins yet" else "${rated.size} days · average %.1f / 5".format(rated.map { it.mood }.average()), onBack = onBack)
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        // Open on this month, not January: two items (year row, insights) come before the months.
+        LaunchedEffect(Unit) { if (year == java.time.LocalDate.ofEpochDay(today).year) listState.scrollToItem(2 + java.time.LocalDate.ofEpochDay(today).monthValue - 1) }
+        androidx.compose.foundation.lazy.LazyColumn(
+            Modifier.weight(1f),
+            state = listState,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    com.hos.app.ui.IconAction(com.hos.app.ui.HosIcons.ChevronLeft, "Previous year", { year-- })
+                    Text("$year", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    com.hos.app.ui.IconAction(com.hos.app.ui.HosIcons.ChevronRight, "Next year", { if (year < java.time.LocalDate.ofEpochDay(today).year) year++ })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                    MOOD_NAMES.forEachIndexed { i, n ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.foundation.layout.Box(Modifier.padding(end = 4.dp).size(10.dp).clip(RoundedCornerShape(3.dp)).background(moodColor(i + 1)))
+                            Text(n, fontSize = 11.sp, color = c.faint)
+                        }
                     }
                 }
             }
-        }
-        item { MoodInsightsCard(app, today) }
-        items(12) { i ->
-            val month = first.withMonth(i + 1)
-            if (month.toEpochDay() > today) return@items
-            HosCard(Modifier.padding(top = 10.dp)) {
-                Text(month.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                val lead = month.dayOfWeek.value - 1 // Monday-first grid
-                val cells = (List(lead) { null } + (1..month.lengthOfMonth()).map { month.withDayOfMonth(it).toEpochDay() })
-                cells.chunked(7).forEach { week ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        week.forEach { d ->
-                            val n = d?.let { byDay[it] }
-                            androidx.compose.foundation.layout.Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(8.dp))
-                                    .background(if (d == null) androidx.compose.ui.graphics.Color.Transparent else if (n != null && n.mood > 0) moodColor(n.mood) else c.surface)
-                                    .then(if (d != null && d <= today) Modifier.clickable(onClickLabel = "Check-in") { open = d } else Modifier),
-                            ) {
-                                if (d != null) Text(
-                                    java.time.LocalDate.ofEpochDay(d).dayOfMonth.toString() + if (n?.note?.isNotBlank() == true) "•" else "",
-                                    fontSize = 11.sp, color = if (n != null && n.mood > 0) androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.75f) else c.faint,
-                                )
+            item { MoodInsightsCard(app, today) }
+            items(12) { i ->
+                val month = first.withMonth(i + 1)
+                if (month.toEpochDay() > today) return@items
+                HosCard(Modifier.padding(top = 10.dp)) {
+                    Text(month.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                    val lead = month.dayOfWeek.value - 1 // Monday-first grid
+                    val cells = (List(lead) { null } + (1..month.lengthOfMonth()).map { month.withDayOfMonth(it).toEpochDay() })
+                    cells.chunked(7).forEach { week ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
+                            week.forEach { d ->
+                                val n = d?.let { byDay[it] }
+                                androidx.compose.foundation.layout.Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(8.dp))
+                                        .background(if (d == null) androidx.compose.ui.graphics.Color.Transparent else if (n != null && n.mood > 0) moodColor(n.mood) else c.surface)
+                                        .then(if (d != null && d <= today) Modifier.clickable(onClickLabel = "Check-in") { open = d } else Modifier),
+                                ) {
+                                    if (d != null) Text(
+                                        java.time.LocalDate.ofEpochDay(d).dayOfMonth.toString() + if (n?.note?.isNotBlank() == true) "•" else "",
+                                        fontSize = 11.sp, color = if (n != null && n.mood > 0) androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.75f) else c.faint,
+                                    )
+                                }
                             }
+                            repeat(7 - week.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
                         }
-                        repeat(7 - week.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
@@ -225,5 +232,5 @@ fun moodColor(mood: Int): androidx.compose.ui.graphics.Color = when (mood) {
     2 -> androidx.compose.ui.graphics.Color(0xFFE5B07A)
     3 -> androidx.compose.ui.graphics.Color(0xFFD9D2A6)
     4 -> androidx.compose.ui.graphics.Color(0xFFB5CC8E)
-    else -> androidx.compose.ui.graphics.Color(0xFF8DB86B)
+    else -> androidx.compose.ui.graphics.Color(0xFF74A64F) // clearly darker than Good
 }

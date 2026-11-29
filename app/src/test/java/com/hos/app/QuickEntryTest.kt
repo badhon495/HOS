@@ -64,6 +64,11 @@ class QuickEntryTest {
         rec("spent 500 on gym fee for health").let { assertEquals(7L, it.goalId) }
         rec("bought shoes 3000 last friday").let { assertEquals(LocalDate.of(2026, 11, 27).toEpochDay(), it.day) }
         rec("spent 200 food 3 days ago").let { assertEquals(today - 3, it.day) }
+        rec("add 500").let { assertEquals(TxnType.INCOME to 50_000L, it.type to it.amountMinor); assertEquals("", it.title) }
+        QuickEntryParser.parse("200", today, ctx)!!.let { r ->
+            assertEquals(TxnType.EXPENSE, (r.entry as QuickEntry.Record).type)
+            assertTrue(r.alternatives.any { it is QuickEntry.Record && it.type == TxnType.INCOME })
+        }
         rec("spent 99 food 25/11").let { assertEquals(LocalDate.of(2026, 11, 25).toEpochDay(), it.day) }
     }
 

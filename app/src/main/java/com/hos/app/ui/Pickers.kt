@@ -1,6 +1,8 @@
 package com.hos.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -73,6 +75,23 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
         confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(confirm, color = c.terra) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = c.dim) } },
     )
+}
+
+/**
+ * Back (system gesture, or the returned function for the header arrow) asks before
+ * dropping edits. [draft] is compared to its value when [ready] first turned true,
+ * so leave out fields the screen fills in by itself after loading.
+ */
+@Composable
+fun rememberDiscardGuard(draft: Any?, ready: Boolean, onBack: () -> Unit): () -> Unit {
+    var baseline by remember { mutableStateOf<Any?>(null) }
+    var hasBaseline by remember { mutableStateOf(false) }
+    LaunchedEffect(ready) { if (ready && !hasBaseline) { baseline = draft; hasBaseline = true } }
+    val dirty = hasBaseline && draft != baseline
+    var asking by remember { mutableStateOf(false) }
+    BackHandler(enabled = dirty) { asking = true }
+    if (asking) ConfirmDialog("Discard changes?", "What you entered here won't be saved.", "Discard", onBack, { asking = false })
+    return { if (dirty) asking = true else onBack() }
 }
 
 /** Simple single-choice list dialog. */

@@ -224,7 +224,7 @@ fun HosApp(
                     }
                     composable(Routes.WALLETS) { WalletsScreen(app, back) }
                     composable(Routes.CATEGORIES) { CategoriesScreen(app, back) }
-                    composable(Routes.RECURRING) { RecurringScreen(app, back) }
+                    composable(Routes.RECURRING) { RecurringScreen(app, back) { nav.navigate(Routes.txn()) } }
                     composable(Routes.BUDGET_EDIT, listOf(longArg("id"))) { BudgetEditorScreen(app, it.arguments!!.getLong("id"), back) }
                     composable(Routes.BUDGET_DETAIL, listOf(longArg("id"))) { BudgetDetailScreen(app, it.arguments!!.getLong("id"), nav) }
 

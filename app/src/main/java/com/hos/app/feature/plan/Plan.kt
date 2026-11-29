@@ -2,6 +2,8 @@ package com.hos.app.feature.plan
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -116,7 +119,7 @@ fun PlanScreen(app: HosApplication, day: Long, onBack: () -> Unit) {
             item { SectionTitle("Habits (${pickedHabits.size}/$MAX_PICKS)") }
             items(habits.sortedByDescending { it.dueToday }, key = { "h${it.habit.id}" }) { st ->
                 val on = st.habit.id in pickedHabits
-                PickRow(st.habit.name, if (st.dueToday) "due" else null, on) { pickedHabits = toggle(pickedHabits, st.habit.id) }
+                PickRow(st.habit.name, if (st.dueToday) "due " + Dates.relativeDay(day).lowercase() else null, on) { pickedHabits = toggle(pickedHabits, st.habit.id) }
             }
         }
         PillButton("Save plan", {
@@ -132,9 +135,10 @@ private fun PickRow(title: String, meta: String?, on: Boolean, onClick: () -> Un
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(ListRowShape).background(if (on) c.sageSoft else c.card)
-            .clickable(role = Role.Checkbox, onClick = onClick).padding(horizontal = 8.dp, vertical = 4.dp),
+            .toggleable(value = on, role = Role.Checkbox, onValueChange = { onClick() }).padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
-        TaskCheckbox(4, on, onClick)
+        // The row is the checkbox for TalkBack; the inner one would announce "Complete task".
+        Box(Modifier.clearAndSetSemantics {}) { TaskCheckbox(4, on, onClick) }
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (meta != null) Text(meta, fontSize = 12.sp, color = c.faint)

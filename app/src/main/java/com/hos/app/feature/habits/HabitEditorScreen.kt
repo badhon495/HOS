@@ -113,8 +113,10 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
     }
     val valid = h.name.isNotBlank() && h.goalId != 0L && rewardOk && autoOk && (preset != FreqPreset.DAYS || h.scheduleDays and 127 != 0) && (h.kind == HabitKind.YES_NO || (targetText.toDoubleOrNull() ?: 0.0) > 0)
 
+    // goalId is left out: a new habit gets the first goal by itself once goals load.
+    val guardedBack = com.hos.app.ui.rememberDiscardGuard(listOf(h.copy(goalId = 0), numText, denText, preset, targetText, rewardText), loaded, onBack)
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
-        ScreenHeader(if (id == 0L) "New habit" else "Edit habit", onBack = onBack) {
+        ScreenHeader(if (id == 0L) "New habit" else "Edit habit", onBack = guardedBack) {
             if (id != 0L) IconAction(HosIcons.Trash, "Delete", { dialog = "delete" }, tint = c.terra)
         }
         if (!loaded) return@Column

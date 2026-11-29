@@ -159,7 +159,7 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                         days.forEach { d ->
                             Text(
                                 if (d == vm.today) "Today" else Dates.weekdayLetter(d) + "\n" + Dates.date(d).dayOfMonth,
-                                fontSize = 10.sp, lineHeight = 12.sp, color = if (d == vm.today) c.text else c.faint, textAlign = TextAlign.Center,
+                                fontSize = com.hos.app.ui.cappedSp(10f), lineHeight = com.hos.app.ui.cappedSp(12f), maxLines = 2, softWrap = false, color = if (d == vm.today) c.text else c.faint, textAlign = TextAlign.Center,
                                 fontWeight = if (d == vm.today) FontWeight.SemiBold else FontWeight.Normal,
                                 modifier = Modifier.width(38.dp),
                             )

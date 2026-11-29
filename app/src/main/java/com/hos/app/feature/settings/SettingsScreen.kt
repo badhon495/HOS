@@ -30,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -163,7 +164,10 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
             }
         }
     }
-    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var canPost by remember { mutableStateOf(Reminders.canPost(context)) }
+    // Also re-read on return from system settings, where the user may have turned them on.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { canPost = Reminders.canPost(context); onPauseOrDispose { } }
+    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { canPost = Reminders.canPost(context) }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ScreenHeader("Settings")
@@ -232,38 +236,38 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                 }, "Fingerprint, face or phone PIN to open HOS")
             }
             Section("Notifications", open == "notif", { open = if (open == "notif") "" else "notif" }) {
-                if (!Reminders.canPost(context)) {
+                if (!canPost) {
                     Text("Notifications are off for HOS.", color = c.terra, fontSize = 13.sp)
                     PillButton("Allow notifications", {
                         if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                         else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                     }, Modifier.padding(vertical = 8.dp), PillStyle.TONAL)
                 }
-                SwitchRow("Habit reminders", s.habitReminders, { set(Keys.habitReminders, it) })
-                SwitchRow("Evening habit nudge", s.habitNudge, {
+                NotifSwitch(canPost, "Habit reminders", s.habitReminders, { set(Keys.habitReminders, it) })
+                NotifSwitch(canPost, "Evening habit nudge", s.habitNudge, {
                     set(Keys.habitNudge, it)
                     Reminders.scheduleDaily(context, Reminders.ACTION_HABIT_NUDGE, Reminders.HABIT_NUDGE_CODE, s.habitNudgeMinute, it)
                 }, "One reminder listing habits still undone at ${Dates.time(s.habitNudgeMinute)}")
                 if (s.habitNudge) ValueRow("Nudge time", Dates.time(s.habitNudgeMinute), { dialog = "nudgeTime" })
-                SwitchRow("Task reminders", s.taskReminders, { set(Keys.taskReminders, it) })
-                SwitchRow("Budget alerts", s.budgetAlerts, { set(Keys.budgetAlerts, it) })
-                SwitchRow("Bill reminders", s.billReminders, { set(Keys.billReminders, it) }, "The day before a recurring expense")
-                SwitchRow("Morning summary", s.morningSummary, {
+                NotifSwitch(canPost, "Task reminders", s.taskReminders, { set(Keys.taskReminders, it) })
+                NotifSwitch(canPost, "Budget alerts", s.budgetAlerts, { set(Keys.budgetAlerts, it) })
+                NotifSwitch(canPost, "Bill reminders", s.billReminders, { set(Keys.billReminders, it) }, "The day before a recurring expense")
+                NotifSwitch(canPost, "Morning summary", s.morningSummary, {
                     set(Keys.morningSummary, it)
                     Reminders.scheduleDaily(context, Reminders.ACTION_MORNING, Reminders.MORNING_CODE, s.morningSummaryMinute, it)
                 }, "Today's tasks, habits, bills and debts at ${Dates.time(s.morningSummaryMinute)}")
                 if (s.morningSummary) ValueRow("Summary time", Dates.time(s.morningSummaryMinute), { dialog = "morning" })
-                if (s.on(com.hos.app.core.datastore.Feature.PLAN)) SwitchRow("Plan tomorrow reminder", s.planReminder, {
+                if (s.on(com.hos.app.core.datastore.Feature.PLAN)) NotifSwitch(canPost, "Plan tomorrow reminder", s.planReminder, {
                     set(Keys.planReminder, it)
                     Reminders.scheduleDaily(context, Reminders.ACTION_PLAN, Reminders.PLAN_CODE, s.planReminderMinute, it)
                 }, "Skipped when tomorrow is already planned")
                 if (s.planReminder && s.on(com.hos.app.core.datastore.Feature.PLAN)) ValueRow("Reminder time", Dates.time(s.planReminderMinute), { dialog = "planTime" })
-                if (s.on(com.hos.app.core.datastore.Feature.CHECKIN)) SwitchRow("Evening check-in", s.checkinReminder, {
+                if (s.on(com.hos.app.core.datastore.Feature.CHECKIN)) NotifSwitch(canPost, "Evening check-in", s.checkinReminder, {
                     set(Keys.checkinReminder, it)
                     Reminders.scheduleDaily(context, Reminders.ACTION_CHECKIN, Reminders.CHECKIN_CODE, s.checkinMinute, it)
                 }, "Mood buttons right in the notification; skipped if you already checked in")
                 if (s.checkinReminder && s.on(com.hos.app.core.datastore.Feature.CHECKIN)) ValueRow("Check-in time", Dates.time(s.checkinMinute), { dialog = "checkinTime" })
-                SwitchRow("Weekly review", s.weeklyReview, {
+                NotifSwitch(canPost, "Weekly review", s.weeklyReview, {
                     set(Keys.weeklyReview, it)
                     Reminders.scheduleReview(context, s.firstDayOfWeek, it)
                 }, "Evening before your week starts")
@@ -327,9 +331,9 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                     }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
                     Text("Use app storage instead", fontSize = 13.sp, color = c.sage, modifier = Modifier.clickable { set(Keys.backupTreeUri, ""); set(Keys.backupPasswordSealed, "") }.padding(vertical = 6.dp))
                 }
-                com.hos.app.ui.SectionTitle("Google Drive")
+                // Builds without a Drive client ID show no Drive section at all.
+                if (com.hos.app.BuildConfig.DRIVE_WEB_CLIENT_ID.isNotBlank()) com.hos.app.ui.SectionTitle("Google Drive")
                 if (com.hos.app.BuildConfig.DRIVE_WEB_CLIENT_ID.isBlank()) {
-                    Text("Google Drive backup isn't set up in this build (no DRIVE_WEB_CLIENT_ID in local.properties).", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(vertical = 4.dp))
                 } else if (s.driveAccount.isEmpty()) {
                     Text("Keep a copy in your own Google Drive, so a lost or reset phone doesn't take your data with it. HOS can only see the file it creates.", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(vertical = 4.dp))
                     PillButton(if (driveBusy) "Signing in…" else "Sign in to Google Drive", { driveAction("signIn") }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.TONAL, enabled = !driveBusy)
@@ -503,6 +507,11 @@ private fun ordinal(n: Int): String = n.toString() + when {
     else -> "th"
 }
 
+/** A reminder switch, shown off and disabled while HOS can't post notifications; the stored value stays for when permission returns. */
+@Composable
+private fun NotifSwitch(canPost: Boolean, title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null) =
+    SwitchRow(title, checked, onChange, subtitle, enabled = canPost)
+
 /** dhikr's SettingsSection accordion card. */
 @Composable
 private fun Section(title: String, expanded: Boolean, onToggle: () -> Unit, description: String? = null, content: @Composable () -> Unit) {
@@ -516,7 +525,7 @@ private fun Section(title: String, expanded: Boolean, onToggle: () -> Unit, desc
                 Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.headingSemantics())
                 if (description != null) Text(description, fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(top = 2.dp))
             }
-            Icon(if (expanded) HosIcons.ChevronLeft else HosIcons.ChevronRight, null, tint = c.faint)
+            Icon(HosIcons.ChevronDown, null, tint = c.faint, modifier = Modifier.rotate(if (expanded) 180f else 0f))
         }
         AnimatedVisibility(visible = expanded) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { content() }

@@ -90,21 +90,29 @@ object QuickEntryParser {
         parseDebt(t, today, ctx)?.let { return QuickResult(it, listOfNotNull(taskOrNull(raw, today))) }
         parseTransfer(t, today, ctx)?.let { return QuickResult(it, listOfNotNull(taskOrNull(raw, today))) }
         parseRecords(raw, today, ctx)?.let { (entry, sure) ->
-            return QuickResult(entry, if (sure) emptyList() else listOfNotNull(taskOrNull(raw, today)))
+            return QuickResult(entry, listOfNotNull(flipped(entry)) + if (sure) emptyList() else listOfNotNull(taskOrNull(raw, today)))
         }
         val habit = parseHabit(t, today, ctx)
         if (habit?.second == true) return QuickResult(habit.first, listOfNotNull(taskOrNull(raw, today)))
 
         // Just a number ("200"): most likely money spent, nothing else to go on.
         val asTask = taskOrNull(raw, today) ?: return t.amount()?.let {
-            QuickResult(QuickEntry.Record(TxnType.EXPENSE, it.minor, title = t.titleWithout(it.indices + t.priorityMarks(), filler), day = today))
+            val r = QuickEntry.Record(TxnType.EXPENSE, it.minor, title = t.titleWithout(it.indices + t.priorityMarks(), filler), day = today)
+            QuickResult(r, listOfNotNull(flipped(r)))
         }
         // Other readings worth one tap: a check-in for a habit it mentions, or money for a number in it.
         val alts = ArrayList<QuickEntry>()
         habit?.first?.let { alts += it }
-        t.amount()?.let { a -> alts += QuickEntry.Record(TxnType.EXPENSE, a.minor, title = t.titleWithout(a.indices + t.priorityMarks(), filler), day = today) }
+        t.amount()?.let { a ->
+            val r = QuickEntry.Record(TxnType.EXPENSE, a.minor, title = t.titleWithout(a.indices + t.priorityMarks(), filler), day = today)
+            alts += r; flipped(r)?.let { alts += it }
+        }
         return QuickResult(asTask, alts)
     }
+
+    /** The same amount as the other money direction, so "Not right?" always offers income and expense. Category is dropped: it belongs to one type. */
+    private fun flipped(e: QuickEntry): QuickEntry.Record? = (e as? QuickEntry.Record)?.takeIf { it.type != TxnType.TRANSFER }
+        ?.let { it.copy(type = if (it.type == TxnType.INCOME) TxnType.EXPENSE else TxnType.INCOME, categoryId = null) }
 
     /** Curly quotes, dashes and odd spaces to plain ones so the rules below see one spelling. */
     private fun normalize(text: String): String = SpokenNumbers.toDigits(text.replace(Regex("\\s+"), " ").trim())
@@ -202,7 +210,9 @@ object QuickEntryParser {
     private fun parseRecord(t: Tokens, today: Long, ctx: QuickContext, inheritedType: Int?): Pair<QuickEntry.Record, Boolean>? {
         val amount = t.amount() ?: return null
         val words = t.lower
-        val incomeVerb = words.any { it in incomeVerbs || it in incomeNouns }
+        // "add 500": Home's income button is called Add, so a leading "add" before the amount means income.
+        val addIncome = words.firstOrNull() == "add" && 1 in amount.indices
+        val incomeVerb = addIncome || words.any { it in incomeVerbs || it in incomeNouns }
         val expenseVerb = words.any { it in expenseVerbs }
         val hasMoneyWord = incomeVerb || expenseVerb || amount.hadCurrency || amount.sign != 0 || inheritedType != null
         if (!amount.hadCurrency && amount.sign == 0 && !incomeVerb && !expenseVerb && inheritedType == null && words.any { it in imperativeVerbs }) return null
@@ -215,6 +225,7 @@ object QuickEntryParser {
             else -> TxnType.EXPENSE
         }
         val used = amount.indices.toMutableSet()
+        if (addIncome) used += 0
         val category = matchCategory(t, type, ctx, used)
         val wallet = matchWallet(t, ctx, used)
         // Without a money word, only take it as money when a category or wallet word backs it up.

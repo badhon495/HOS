@@ -153,6 +153,11 @@ fun TxnEditorScreen(
     }
     LaunchedEffect(title) { suggestions = if (title.length >= 2 && existing == null) dao.titleSuggestions(title).filter { it != title } else emptyList() }
 
+    // walletId is left out: it is filled in by itself once wallets load.
+    val guardedBack = com.hos.app.ui.rememberDiscardGuard(
+        listOf(type, expr, toWalletId, toAmount, categoryId, title, note, tags, millis, repeat, favorite, goalId, parts, photo),
+        id == 0L || existing != null, onBack,
+    )
     val amount = Expression.evaluate(expr)
     val amountMinor = amount?.let { Money.toMinor(it) } ?: 0L
     val activeWallets = wallets.filter { !it.wallet.isArchived }
@@ -208,7 +213,7 @@ fun TxnEditorScreen(
     }
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
-        ScreenHeader(if (id == 0L) "New record" else "Edit record", onBack = onBack) {
+        ScreenHeader(if (id == 0L) "New record" else "Edit record", onBack = guardedBack) {
             if (settings.on(com.hos.app.core.datastore.Feature.FAVORITES)) IconAction(HosIcons.Star, if (favorite) "Don't save as favourite" else "Save as favourite", {
                 favorite = !favorite
                 if (favorite) snackbar?.show("Will be saved to favourites")

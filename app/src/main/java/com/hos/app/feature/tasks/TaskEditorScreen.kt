@@ -103,8 +103,9 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
         onBack()
     }
 
+    val guardedBack = com.hos.app.ui.rememberDiscardGuard(listOf(task, everyText, newSubtasks.toList(), subtaskInput.isNotBlank()), loaded, onBack)
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
-        ScreenHeader(if (id == 0L) "New task" else "Edit task", onBack = onBack) {
+        ScreenHeader(if (id == 0L) "New task" else "Edit task", onBack = guardedBack) {
             if (id != 0L) IconAction(HosIcons.Trash, "Delete", { dialog = "delete" }, tint = c.terra)
         }
         if (!loaded) return@Column

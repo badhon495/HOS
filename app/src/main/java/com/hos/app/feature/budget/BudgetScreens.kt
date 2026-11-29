@@ -191,42 +191,42 @@ fun BudgetDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     val frac = if (limit > 0) total.toFloat() / limit else if (total > 0) 2f else 0f
     val over = b.type == BudgetType.EXPENSE && total > limit
 
-    LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
-        item {
-            ScreenHeader(b.name, subtitle = if (b.type == BudgetType.SAVING) "Saving goal" else "Spending limit", onBack = { nav.popBackStack() }) {
-                IconAction(HosIcons.Edit, "Edit") { nav.navigate(Routes.budgetEdit(b.id)) }
-                IconAction(HosIcons.Trash, "Delete", { confirm = true }, tint = c.terra)
-            }
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        ScreenHeader(b.name, subtitle = if (b.type == BudgetType.SAVING) "Saving goal" else "Spending limit", onBack = { nav.popBackStack() }) {
+            IconAction(HosIcons.Edit, "Edit") { nav.navigate(Routes.budgetEdit(b.id)) }
+            IconAction(HosIcons.Trash, "Delete", { confirm = true }, tint = c.terra)
         }
-        item {
-            HosCard {
-                if (b.unit != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconAction(HosIcons.ChevronLeft, "Previous period", { if (BudgetMath.cycle(b, ref, offset - 1) != null) offset-- })
-                        Text(cycle?.let { "${Dates.shortDate(it.startDay)} – ${Dates.shortDate(it.lastDay)}" } ?: "", fontSize = 13.sp, color = c.dim,
-                            modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        IconAction(HosIcons.ChevronRight, "Next period", { if (offset < 0) offset++ })
-                    }
-                } else cycle?.let { Text("${Dates.shortDate(it.startDay)} – ${Dates.shortDate(it.lastDay)}", fontSize = 13.sp, color = c.dim) }
-                Text(settings.money(total), style = DisplayNumberStyle, color = if (over) c.terra else c.text)
-                Text("${(frac * 100).toInt()}% of ${settings.money(limit)}", fontSize = 13.sp, color = c.dim)
-                if (limit != b.targetMinor) Text(
-                    "${settings.money(b.targetMinor)} + ${settings.money(limit - b.targetMinor, signed = true)} rolled over from last period",
-                    fontSize = 12.sp, color = c.faint,
-                )
-                Spacer(Modifier.height(10.dp))
-                ProgressBar(frac, color = if (over) c.terra else c.sage, height = 10.dp)
-                if (cycle != null && offset == 0 && b.type == BudgetType.EXPENSE) {
-                    Text(
-                        if (over) "Over by ${settings.money(total - limit)}"
-                        else "${settings.money(limit - total)} left · ${settings.money(BudgetMath.safePerDay(limit, total, cycle, today))} per day for ${(cycle.endDayExclusive - today).coerceAtLeast(1)} days",
-                        fontSize = 13.sp, color = if (over) c.terra else c.sage, modifier = Modifier.padding(top = 8.dp),
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
+            item {
+                HosCard {
+                    if (b.unit != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconAction(HosIcons.ChevronLeft, "Previous period", { if (BudgetMath.cycle(b, ref, offset - 1) != null) offset-- })
+                            Text(cycle?.let { "${Dates.shortDate(it.startDay)} – ${Dates.shortDate(it.lastDay)}" } ?: "", fontSize = 13.sp, color = c.dim,
+                                modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            IconAction(HosIcons.ChevronRight, "Next period", { if (offset < 0) offset++ })
+                        }
+                    } else cycle?.let { Text("${Dates.shortDate(it.startDay)} – ${Dates.shortDate(it.lastDay)}", fontSize = 13.sp, color = c.dim) }
+                    Text(settings.money(total), style = DisplayNumberStyle, color = if (over) c.terra else c.text)
+                    Text("${(frac * 100).toInt()}% of ${settings.money(limit)}", fontSize = 13.sp, color = c.dim)
+                    if (limit != b.targetMinor) Text(
+                        "${settings.money(b.targetMinor)} + ${settings.money(limit - b.targetMinor, signed = true)} rolled over from last period",
+                        fontSize = 12.sp, color = c.faint,
                     )
+                    Spacer(Modifier.height(10.dp))
+                    ProgressBar(frac, color = if (over) c.terra else c.sage, height = 10.dp)
+                    if (cycle != null && offset == 0 && b.type == BudgetType.EXPENSE) {
+                        Text(
+                            if (over) "Over by ${settings.money(total - limit)}"
+                            else "${settings.money(limit - total)} left · ${settings.money(BudgetMath.safePerDay(limit, total, cycle, today))} per day for ${(cycle.endDayExclusive - today).coerceAtLeast(1)} days",
+                            fontSize = 13.sp, color = if (over) c.terra else c.sage, modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                 }
             }
+            item { SectionTitle("Records (${matching.size})") }
+            items(matching, key = { it.txn.id }) { r -> TxnLine(r, settings) { nav.navigate(Routes.txn(id = r.txn.id)) } }
         }
-        item { SectionTitle("Records (${matching.size})") }
-        items(matching, key = { it.txn.id }) { r -> TxnLine(r, settings) { nav.navigate(Routes.txn(id = r.txn.id)) } }
     }
     if (confirm) ConfirmDialog("Delete budget?", "Records are kept.", "Delete", { scope.launch { dao.deleteBudget(b) } }, { confirm = false })
 }

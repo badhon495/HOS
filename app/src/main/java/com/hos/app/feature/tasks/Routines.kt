@@ -46,6 +46,8 @@ fun RoutinesScreen(app: HosApplication, onBack: () -> Unit) {
     val dao = app.database.habitDao()
     val routines by remember { dao.observeRoutines() }.collectAsStateWithLifecycle(emptyList())
     var editing by remember { mutableStateOf<Routine?>(null) }
+    val open by remember { app.database.taskDao().observeOpen() }.collectAsStateWithLifecycle(emptyList())
+    val startedToday = open.filter { it.task.dueEpochDay == Dates.today() && it.task.tags == "routine" }.map { it.task.title }.toSet()
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ScreenHeader("Routines", subtitle = "Checklists you run again and again", onBack = onBack)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp)) {
@@ -57,10 +59,13 @@ fun RoutinesScreen(app: HosApplication, onBack: () -> Unit) {
                     Text(steps.joinToString(" · "), fontSize = 12.sp, color = c.faint, maxLines = 2)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                         Text("${steps.size} steps", fontSize = 12.sp, color = c.dim, modifier = Modifier.weight(1f))
-                        PillButton("Start today", {
-                            app.applicationScope.launch { start(app, r) }
-                            snackbar?.show("${r.name} added to today's tasks")
-                        }, style = PillStyle.TONAL)
+                        val started = r.name in startedToday
+                        PillButton(if (started) "Added today" else "Start today", {
+                            app.applicationScope.launch {
+                                val parent = start(app, r)
+                                snackbar?.show("${r.name} added to today's tasks", "Undo") { app.applicationScope.launch { app.tasks.delete(parent) } }
+                            }
+                        }, style = PillStyle.TONAL, enabled = !started)
                     }
                 }
             }
@@ -72,10 +77,13 @@ fun RoutinesScreen(app: HosApplication, onBack: () -> Unit) {
 
 private fun stepsOf(r: Routine) = r.steps.lines().map { it.trim() }.filter { it.isNotEmpty() }
 
-private suspend fun start(app: HosApplication, r: Routine) {
+/** Returns the new parent task; deleting it removes the steps too (cascade). */
+private suspend fun start(app: HosApplication, r: Routine): Task {
     val today = Dates.today()
-    val parent = app.tasks.save(Task(title = r.name, dueEpochDay = today, tags = "routine"))
-    stepsOf(r).forEachIndexed { i, step -> app.tasks.save(Task(title = step, parentId = parent, position = i)) }
+    val parent = Task(title = r.name, dueEpochDay = today, tags = "routine")
+    val parentId = app.tasks.save(parent)
+    stepsOf(r).forEachIndexed { i, step -> app.tasks.save(Task(title = step, parentId = parentId, position = i)) }
+    return parent.copy(id = parentId)
 }
 
 @Composable

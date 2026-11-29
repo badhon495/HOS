@@ -94,7 +94,7 @@ fun CheckCell(
     ) {
         when {
             numerical && value >= 0 -> Text(
-                trimNumber(value / 1000.0), fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                trimNumber(value / 1000.0), fontSize = com.hos.app.ui.cappedSp(11f), fontWeight = FontWeight.SemiBold,
                 color = if (done) c.onSage else c.text, maxLines = 1,
             )
             value == EntryValue.YES_MANUAL -> Icon(HosIcons.Check, null, tint = c.onSage, modifier = Modifier.size(size * 0.5f))

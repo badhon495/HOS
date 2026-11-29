@@ -204,10 +204,26 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
     fun setDeadline(listId: Long, day: Long?) = app.applicationScope.launch { dao.setListDeadline(listId, day) }
 }
 
+/** Anchored to the row's ⋮; Delete last and in terra (it still asks to confirm). */
+@Composable
+private fun TaskActionsMenu(expanded: Boolean, done: Boolean, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val c = HosTheme.colors
+    val options = if (done) listOf("Mark not done", "Edit", "Delete") else listOf("Complete", "Reschedule…", "Move to someday", "Edit", "Delete")
+    androidx.compose.material3.DropdownMenu(expanded, onDismiss, containerColor = c.card) {
+        options.forEach { o ->
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(o, color = if (o == "Delete") c.terra else c.text) },
+                onClick = { onDismiss(); onPick(o) },
+            )
+        }
+    }
+}
+
 @Composable
 fun TaskCheckbox(priority: Int, checked: Boolean, onClick: () -> Unit) {
     val c = HosTheme.colors
-    val color = priorityColor(priority)
+    // Done is always sage, whatever the priority.
+    val color = if (checked) c.sage else priorityColor(priority)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Checkbox, onClick = onClick)
@@ -343,26 +359,25 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
                         onReschedule = { rescheduleFor = row.task },
                         onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) },
                         onMore = { menuFor = row },
+                        hideDay = title == row.task.dueEpochDay?.let { Dates.relativeDay(it) },
+                        menu = {
+                            TaskActionsMenu(menuFor?.task?.id == row.task.id, row.task.completedAt != null, { menuFor = null }) { action ->
+                                val t = row.task
+                                when (action) {
+                                    "Complete", "Mark not done" -> vm.toggle(row) { msg, undo -> snackbar?.show(msg, "Undo", undo) }
+                                    "Reschedule…" -> rescheduleFor = t
+                                    "Move to someday" -> vm.toSomeday(t)
+                                    "Edit" -> nav.navigate(Routes.taskEdit(t.id))
+                                    "Delete" -> deleting = t
+                                }
+                            }
+                        },
                     )
                 }
             }
         }
     }
 
-    menuFor?.let { row ->
-        val t = row.task
-        val done = t.completedAt != null
-        val options = if (done) listOf("Mark not done", "Edit", "Delete") else listOf("Complete", "Reschedule…", "Move to someday", "Edit", "Delete")
-        ChoiceDialog(t.title, options, -1, { i ->
-            when (options[i]) {
-                "Complete", "Mark not done" -> vm.toggle(row) { msg, undo -> snackbar?.show(msg, "Undo", undo) }
-                "Reschedule…" -> rescheduleFor = t
-                "Move to someday" -> vm.toSomeday(t)
-                "Edit" -> nav.navigate(Routes.taskEdit(t.id))
-                "Delete" -> deleting = t
-            }
-        }, { menuFor = null })
-    }
     deleting?.let { t ->
         com.hos.app.ui.ConfirmDialog("Delete task?", "\"${t.title}\" and its subtasks are deleted.", "Delete",
             { app.applicationScope.launch { app.tasks.delete(t) } }, { deleting = null })
@@ -542,7 +557,7 @@ private fun TaskCalendar(app: HosApplication, vm: TasksViewModel, nav: NavContro
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeTaskRow(row: TaskRow, today: Long, onToggle: () -> Unit, onReschedule: () -> Unit, onOpen: () -> Unit, onMore: (() -> Unit)? = null) {
+private fun SwipeTaskRow(row: TaskRow, today: Long, onToggle: () -> Unit, onReschedule: () -> Unit, onOpen: () -> Unit, onMore: (() -> Unit)? = null, hideDay: Boolean = false, menu: @Composable () -> Unit = {}) {
     val c = HosTheme.colors
     val toggle by rememberUpdatedState(onToggle)
     val reschedule by rememberUpdatedState(onReschedule)
@@ -571,12 +586,12 @@ private fun SwipeTaskRow(row: TaskRow, today: Long, onToggle: () -> Unit, onResc
             }
         },
     ) {
-        TaskRowContent(row, today, onToggle, onOpen, onMore ?: onReschedule)
+        TaskRowContent(row, today, onToggle, onOpen, onMore ?: onReschedule, hideDay, menu)
     }
 }
 
 @Composable
-fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -> Unit, onMore: (() -> Unit)? = null) {
+fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -> Unit, onMore: (() -> Unit)? = null, hideDay: Boolean = false, menu: @Composable () -> Unit = {}) {
     val c = HosTheme.colors
     val t = row.task
     val done = t.completedAt != null
@@ -593,7 +608,8 @@ fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -
             val overdue = !done && t.dueEpochDay != null && t.dueEpochDay < today
             val meta = listOfNotNull(
                 t.startEpochDay?.takeIf { !done && it > today }?.let { "Starts " + Dates.relativeDay(it) },
-                t.dueEpochDay?.let { Dates.relativeDay(it) + (t.dueMinute?.let { m -> " " + Dates.time(m) } ?: "") },
+                // hideDay: the section header already names the day.
+                t.dueEpochDay?.let { (if (hideDay) "" else Dates.relativeDay(it) + " ") + (t.dueMinute?.let { m -> Dates.time(m) } ?: "") }?.trim()?.takeIf { it.isNotEmpty() },
                 t.repeatUnit?.let { "↻" },
                 t.costMinor?.let { "cost " + com.hos.app.core.money.Money.format(it, "", false) },
                 row.blockedBy?.let { "⛓ waiting on $it" },
@@ -610,7 +626,7 @@ fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -
             Icon(HosIcons.Flag, "Priority ${t.priority}", tint = priorityColor(t.priority), modifier = Modifier.size(16.dp))
         }
         // Visible twin of the swipe gestures, so nothing depends on remembering them.
-        if (onMore != null) IconAction(HosIcons.More, "Task actions", onMore, tint = c.faint)
+        if (onMore != null) Box { IconAction(HosIcons.More, "Task actions", onMore, tint = c.faint); menu() }
     }
 }
 
