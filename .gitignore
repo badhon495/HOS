@@ -8,3 +8,5 @@
 *.apk
 *.aab
 *.iml
+*.jks
+*.keystore

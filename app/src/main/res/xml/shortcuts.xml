@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut android:shortcutId="spend" android:enabled="true"
-        android:icon="@drawable/ic_stat_notify"
+        android:icon="@drawable/ic_shortcut_spend"
         android:shortcutShortLabel="@string/shortcut_spend">
         <intent android:action="android.intent.action.VIEW"
             android:targetPackage="com.badhon495.hos"
@@ -10,7 +10,7 @@
         </intent>
     </shortcut>
     <shortcut android:shortcutId="task" android:enabled="true"
-        android:icon="@drawable/ic_stat_notify"
+        android:icon="@drawable/ic_shortcut_task"
         android:shortcutShortLabel="@string/shortcut_task">
         <intent android:action="android.intent.action.VIEW"
             android:targetPackage="com.badhon495.hos"

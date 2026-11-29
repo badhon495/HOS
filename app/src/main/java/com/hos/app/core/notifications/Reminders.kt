@@ -12,6 +12,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.toBitmap
 import com.hos.app.MainActivity
 import com.hos.app.R
 import com.hos.app.core.database.Habit
@@ -209,8 +210,7 @@ object Reminders {
     @Suppress("MissingPermission")
     fun showWithOpens(context: Context, channel: String, code: Int, title: String, text: String, open: String, buttons: List<Pair<String, String>>) {
         if (!canPost(context)) return
-        val b = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_stat_notify).setContentTitle(title).setContentText(text)
+        val b = builder(context, channel).setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(openApp(context, open)).setAutoCancel(true)
         buttons.forEach { (label, target) -> b.addAction(0, label, openApp(context, target, cancel = code)) }
@@ -221,8 +221,7 @@ object Reminders {
     @Suppress("MissingPermission")
     fun showCheckIn(context: Context) {
         if (!canPost(context)) return
-        val b = NotificationCompat.Builder(context, CH_DAILY)
-            .setSmallIcon(R.drawable.ic_stat_notify).setContentTitle("How was today?").setContentText("Tap a mood, or open HOS to add a note")
+        val b = builder(context, CH_DAILY).setContentTitle("How was today?").setContentText("Tap a mood, or open HOS to add a note")
             .setContentIntent(openApp(context, MainActivity.OPEN_HOME)).setAutoCancel(true)
         listOf(2 to "🙁 Bad", 3 to "😐 Okay", 4 to "🙂 Good").forEach { (mood, label) ->
             b.addAction(0, label, receiverIntent(context, ACTION_MOOD, mood.toLong(), CHECKIN_CODE * 10 + mood))
@@ -233,8 +232,7 @@ object Reminders {
     @Suppress("MissingPermission")
     fun showSimple(context: Context, channel: String, code: Int, title: String, text: String, open: String) {
         if (!canPost(context)) return
-        val n = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_stat_notify)
+        val n = builder(context, channel)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openApp(context, open))
@@ -242,6 +240,11 @@ object Reminders {
             .build()
         NotificationManagerCompat.from(context).notify(code, n)
     }
+
+    // Small icon must be a white silhouette (status bar); the large icon shows the full-colour app mark in the shade.
+    private fun builder(context: Context, channel: String) = NotificationCompat.Builder(context, channel)
+        .setSmallIcon(R.drawable.ic_stat_notify)
+        .setLargeIcon(ContextCompat.getDrawable(context, R.mipmap.ic_launcher)?.toBitmap())
 
     fun canPost(context: Context): Boolean =
         (Build.VERSION.SDK_INT < 33 ||
@@ -259,8 +262,7 @@ object Reminders {
     @Suppress("MissingPermission")
     fun showHabit(context: Context, h: Habit, text: String? = null) {
         if (!canPost(context)) return
-        val b = NotificationCompat.Builder(context, CH_HABITS)
-            .setSmallIcon(R.drawable.ic_stat_notify)
+        val b = builder(context, CH_HABITS)
             .setContentTitle(h.name)
             .setContentText(text ?: h.question.ifBlank { "Time for ${h.name}" })
             .setContentIntent(openApp(context, MainActivity.OPEN_HABITS))
@@ -275,8 +277,7 @@ object Reminders {
     @Suppress("MissingPermission")
     fun showTask(context: Context, t: Task) {
         if (!canPost(context)) return
-        val n = NotificationCompat.Builder(context, CH_TASKS)
-            .setSmallIcon(R.drawable.ic_stat_notify)
+        val n = builder(context, CH_TASKS)
             .setContentTitle(t.title)
             .setContentText(t.notes.ifBlank { "Task reminder" })
             .setContentIntent(openApp(context, MainActivity.OPEN_TASKS))
@@ -289,8 +290,7 @@ object Reminders {
     @Suppress("MissingPermission")
     fun showBudget(context: Context, budgetId: Long, title: String, text: String) {
         if (!canPost(context)) return
-        val n = NotificationCompat.Builder(context, CH_BUDGET)
-            .setSmallIcon(R.drawable.ic_stat_notify)
+        val n = builder(context, CH_BUDGET)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openApp(context, MainActivity.OPEN_BUDGET))

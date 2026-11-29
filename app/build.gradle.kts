@@ -10,9 +10,10 @@ plugins {
 
 // OAuth web client id for the optional Google Drive backup, from local.properties (gitignored), same as dhikr.
 // Empty when not set up: the app still builds and Settings says Drive backup isn't configured.
-val driveWebClientId = Properties().apply {
+val localProps = Properties().apply {
     rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
-}.getProperty("DRIVE_WEB_CLIENT_ID") ?: ""
+}
+val driveWebClientId = localProps.getProperty("DRIVE_WEB_CLIENT_ID") ?: ""
 
 android {
     namespace = "com.hos.app"
@@ -30,8 +31,20 @@ android {
         androidResources.localeFilters += listOf("en")
     }
 
+    // Release key from local.properties (gitignored). Without it, release builds come out unsigned.
+    val releaseStore = localProps.getProperty("RELEASE_STORE_FILE")
+    signingConfigs {
+        if (releaseStore != null) create("release") {
+            storeFile = file(releaseStore)
+            storePassword = localProps.getProperty("RELEASE_STORE_PASSWORD")
+            keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS")
+            keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

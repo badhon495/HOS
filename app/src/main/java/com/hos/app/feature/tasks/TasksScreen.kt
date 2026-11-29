@@ -18,8 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -42,7 +40,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,7 +53,6 @@ import com.hos.app.HosApplication
 import com.hos.app.Routes
 import com.hos.app.core.database.Task
 import com.hos.app.core.database.TaskList
-import com.hos.app.core.database.TaskRepository
 import com.hos.app.core.database.TaskRow
 import com.hos.app.core.time.Dates
 import androidx.compose.foundation.layout.height
@@ -165,17 +161,6 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
             active.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today }, project)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TasksUiState())
 
-    fun quickAdd(text: String) {
-        val q = TaskRepository.parseQuickAdd(text, today)
-        if (q.title.isBlank()) return
-        val f = filter.value
-        val someday = f.view == TaskView.SOMEDAY && q.dueEpochDay == null
-        // A future start skips the view's default due date, so the task waits in Upcoming.
-        val due = q.dueEpochDay ?: if (q.startEpochDay != null) null else when (f.view) { TaskView.TODAY -> today; TaskView.CALENDAR -> calendarDay; else -> null }
-        app.applicationScope.launch { app.tasks.save(Task(title = q.title, priority = q.priority, dueEpochDay = due, dueMinute = q.dueMinute, tags = q.tags, listId = f.listId,
-            repeatUnit = q.repeatUnit, repeatEvery = q.repeatEvery, someday = someday, startEpochDay = q.startEpochDay)) }
-    }
-
     fun toggle(row: TaskRow, onUndo: (String, () -> Unit) -> Unit) = app.applicationScope.launch {
         if (row.task.completedAt != null) {
             app.tasks.uncomplete(row.task)
@@ -245,7 +230,6 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
     val s by vm.state.collectAsStateWithLifecycle()
     val c = HosTheme.colors
     val snackbar = LocalSnackbar.current
-    var input by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     var rescheduleFor by remember { mutableStateOf<Task?>(null) }
     var pickDateFor by remember { mutableStateOf<Task?>(null) }
@@ -299,16 +283,6 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
                 placeholder = { Text("Search tasks", color = c.faint) }, singleLine = true, shape = PillShape, colors = fieldColors,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
-        } else if (s.filter.view != TaskView.DONE) {
-            OutlinedTextField(
-                value = input, onValueChange = { input = it },
-                placeholder = { Text("Add a task…  fri 5pm !1 #tag", color = c.faint) },
-                singleLine = true, shape = PillShape, colors = fieldColors,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { vm.quickAdd(input); input = "" }),
-                trailingIcon = { IconAction(HosIcons.Plus, "Add") { vm.quickAdd(input); input = "" } },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            )
         }
 
         if (s.filter.view == TaskView.CALENDAR && s.filter.listId == null) {
@@ -319,11 +293,9 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
         ) {
             if (s.sections.isEmpty()) {
                 item(key = "empty") {
-                    EmptyState(
-                        "list",
-                        if (s.filter.view == TaskView.DONE) "Nothing completed yet" else "All clear",
-                        "Add a task above. Try \"Call mum fri 6pm\", \"Pay rent every month 1/12\", !1–!4 for priority and #tag.",
-                    )
+                    if (s.filter.view == TaskView.DONE) EmptyState("list", "Nothing completed yet", "Finished tasks show up here.")
+                    else EmptyState("list", "All clear", "Nothing on this list. Add a task when something comes up.",
+                        action = "New task", onAction = { nav.navigate(Routes.taskEdit()) })
                 }
             }
             if (s.filter.view == TaskView.TODAY && s.filter.listId == null && s.overdue.isNotEmpty() && s.filter.query.isBlank()) item(key = "rollover") {
