@@ -201,7 +201,7 @@ fun HosChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
 
 /** Segmented pill control (Records / Budgets / Stats, Expense / Income …). */
 @Composable
-fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, accents: List<Color>? = null) {
     val c = HosTheme.colors
     Row(modifier.fillMaxWidth().clip(PillShape).background(c.surface).padding(4.dp)) {
         options.forEachIndexed { i, label ->
@@ -211,11 +211,12 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
                 modifier = Modifier
                     .weight(1f)
                     .clip(PillShape)
-                    .background(if (sel) c.card else Color.Transparent)
+                    .background(if (!sel) Color.Transparent else accents?.get(i)?.copy(alpha = 0.22f) ?: c.sageSoft)
+                    .then(if (sel) Modifier.border(1.dp, accents?.get(i) ?: c.sageMid, PillShape) else Modifier)
                     .clickable(role = Role.Tab) { onSelect(i) }
                     .padding(vertical = 10.dp),
             ) {
-                Text(label, fontSize = 13.sp, color = if (sel) c.text else c.dim, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                Text(label, fontSize = 13.sp, color = if (sel) accents?.get(i) ?: c.text else c.dim, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }

@@ -435,7 +435,8 @@ private fun LazyListScope.recordsTab(
     }
     item(key = "types") {
         val types = listOf(null, TxnType.EXPENSE, TxnType.INCOME, TxnType.TRANSFER)
-        Segmented(listOf("All", "Expense", "Income", "Transfer"), types.indexOf(typeFilter), { onType(types[it]) }, Modifier.padding(top = 14.dp))
+        Segmented(listOf("All", "Expense", "Income", "Transfer"), types.indexOf(typeFilter), { onType(types[it]) }, Modifier.padding(top = 14.dp),
+            accents = HosTheme.colors.let { listOf(it.sage, it.terra, it.sage, it.text) })
     }
     val q = query.trim().lowercase()
     val rows = s.records.filter { r ->
