@@ -30,6 +30,12 @@ class BaselineProfileGenerator {
         for (tab in listOf("Budget", "Habits", "Tasks", "Settings", "Home")) {
             device.findObject(By.desc(tab))?.click() ?: device.findObject(By.text(tab))?.click()
             device.waitForIdle()
+            // Scroll each tab so list measure/prefetch/draw paths are precompiled too, not only first frames.
+            // Raw swipes: list nodes go stale as they recompose, so UiObject2.fling is flaky here.
+            val x = device.displayWidth / 2
+            device.swipe(x, device.displayHeight * 3 / 4, x, device.displayHeight / 4, 15)
+            device.swipe(x, device.displayHeight / 4, x, device.displayHeight * 3 / 4, 15)
+            device.waitForIdle()
         }
     }
 }
