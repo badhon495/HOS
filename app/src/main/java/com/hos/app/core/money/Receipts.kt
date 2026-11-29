@@ -14,7 +14,10 @@ import kotlinx.coroutines.withContext
 object Receipts {
     private fun dir(context: Context) = File(context.filesDir, "receipts").apply { mkdirs() }
 
-    fun file(context: Context, name: String) = File(dir(context), name)
+    private fun trash(context: Context) = File(dir(context), ".trash")
+
+    fun file(context: Context, name: String): File =
+        File(dir(context), name).takeIf { it.exists() } ?: File(trash(context), name).takeIf { it.exists() } ?: File(dir(context), name)
 
     fun newName() = "r-${System.currentTimeMillis()}.jpg"
 
@@ -41,9 +44,20 @@ object Receipts {
         BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
     }
 
-    /** Deletes photos no record points to (deleted records, discarded edits, restores). */
+    /**
+     * Photos no record points to (deleted records, discarded edits, restores) wait 30 days in a trash folder
+     * before deletion, and come back if a record points to them again, e.g. after restoring a safety copy.
+     */
     suspend fun cleanup(context: Context, inUse: Collection<String>) = withContext(Dispatchers.IO) {
         val keep = inUse.toHashSet()
-        dir(context).listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
+        val now = System.currentTimeMillis()
+        val trash = trash(context).apply { mkdirs() }
+        trash.listFiles()?.forEach { f ->
+            if (f.name in keep) f.renameTo(File(dir(context), f.name)) else if (f.lastModified() < now - 30 * 24 * 3_600_000L) f.delete()
+        }
+        dir(context).listFiles()?.filter { it.isFile && it.name !in keep }?.forEach { f ->
+            val t = File(trash, f.name)
+            if (f.renameTo(t)) t.setLastModified(now)
+        }
     }
 }

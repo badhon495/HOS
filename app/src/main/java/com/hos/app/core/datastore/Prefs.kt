@@ -36,7 +36,7 @@ data class AppSettings(
     val habitReminders: Boolean = true,
     val taskReminders: Boolean = true,
     val budgetAlerts: Boolean = true,
-    val autoBackup: Boolean = false,
+    val autoBackup: Boolean = true,
     val lastBackupAt: Long = 0L,
     val appLock: Boolean = false,
     val billReminders: Boolean = true,

@@ -72,4 +72,20 @@ class BackupRoundTripTest {
             source.close(); target.close()
         }
     }
+
+    /** Restoring over real data first saves it as a safety copy that can be listed and restored back. */
+    @Test
+    fun restoreKeepsSafetyCopyOfReplacedData() = runBlocking {
+        val db = memoryDb()
+        try {
+            db.backupDao().insertWallets(listOf(Wallet(id = 1, name = "Mine", initialMinor = 777)))
+            val repo = BackupRepository(context, db)
+            val mine = repo.snapshot()
+            repo.restore(mine.copy(wallets = listOf(Wallet(id = 2, name = "Other", initialMinor = 1))))
+            val copy = repo.localCopies().first { it.label == "Before restore" }
+            assertEquals(mine.wallets, repo.load(copy).wallets)
+        } finally {
+            db.close()
+        }
+    }
 }

@@ -44,6 +44,8 @@ class HosApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // Before anything touches `database`: Room migrates on first open.
+        com.hos.app.core.backup.PreUpdateSnapshot.run(getDatabasePath("hos.db"), com.hos.app.core.backup.PreUpdateSnapshot.root(this), BuildConfig.VERSION_CODE)
         if (BuildConfig.DEBUG) enableStrictMode()
         Reminders.ensureChannels(this)
         applicationScope.launch(Dispatchers.IO) {
@@ -100,25 +102,29 @@ class HosApplication : Application() {
         Reminders.scheduleDaily(this, Reminders.ACTION_HABIT_NUDGE, Reminders.HABIT_NUDGE_CODE, s.habitNudgeMinute, s.habitNudge)
     }
 
-    private suspend fun runAutoBackupIfDue() {
+    /** Daily backup; called at startup and whenever the app goes to the background, so a long-lived process still backs up. */
+    suspend fun runAutoBackupIfDue() {
         val s = prefs.current()
         if (!s.autoBackup || System.currentTimeMillis() - s.lastBackupAt < 24 * 3_600_000L) return
         runCatching { runAutoBackup() }.onSuccess { prefs.set(Keys.lastBackupAt, System.currentTimeMillis()) }
     }
 
-    /** To the chosen folder when there is one (falls back to app storage if it's gone), else app storage. */
+    /** Always to app storage, and also to the chosen folder when there is one. */
     suspend fun runAutoBackup() {
+        // A failing phone copy (e.g. storage full) must not stop the folder copy.
+        val local = runCatching { backup.autoBackup() }
         val s = prefs.current()
-        if (s.backupTreeUri.isEmpty()) { backup.autoBackup(); return }
-        val password = s.backupPasswordSealed.takeIf { it.isNotEmpty() }?.let { com.hos.app.core.backup.KeystoreBox.open(it) }
+        if (s.backupTreeUri.isEmpty()) return local.getOrThrow()
+        // After a phone restore the Keystore key is gone: fail rather than write the folder copy unencrypted.
+        val password = s.backupPasswordSealed.takeIf { it.isNotEmpty() }?.let {
+            com.hos.app.core.backup.KeystoreBox.open(it) ?: error("Set the auto-backup password again in Settings")
+        }
         try {
             backup.autoBackupToTree(android.net.Uri.parse(s.backupTreeUri), password)
-        } catch (e: Exception) {
-            backup.autoBackup()
-            throw e
         } finally {
             password?.fill(' ')
         }
+        local.getOrThrow()
     }
 
     private fun enableStrictMode() {

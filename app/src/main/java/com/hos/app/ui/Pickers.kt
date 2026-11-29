@@ -1,5 +1,7 @@
 package com.hos.app.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -83,7 +85,7 @@ fun ChoiceDialog(title: String, options: List<String>, selected: Int, onPick: (I
         containerColor = c.card,
         title = { Text(title, color = c.text) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 options.forEachIndexed { i, o ->
                     Row(Modifier.fillMaxWidth()) {
                         HosChip(o, i == selected, { onPick(i); onDismiss() }, Modifier.fillMaxWidth().padding(vertical = 1.dp))

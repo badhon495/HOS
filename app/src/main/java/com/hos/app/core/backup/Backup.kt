@@ -2,7 +2,9 @@ package com.hos.app.core.backup
 
 import android.content.Context
 import android.net.Uri
+import androidx.room.Room
 import androidx.room.withTransaction
+import com.hos.app.core.database.ALL_MIGRATIONS
 import com.hos.app.core.database.AppDatabase
 import com.hos.app.core.database.Budget
 import com.hos.app.core.database.Category
@@ -25,6 +27,8 @@ import java.io.File
 import java.io.OutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -55,6 +59,19 @@ data class BackupFile(
     val quits: List<com.hos.app.core.database.Quit> = emptyList(),
     val challenges: List<com.hos.app.core.database.Challenge> = emptyList(),
 )
+
+/** True when there is anything worth keeping beyond the seeded categories and lists. */
+fun BackupFile.hasData(): Boolean =
+    listOf(wallets, txns, recurring, budgets, goals, habits, entries, tasks, debts, favorites, dayNotes, routines, quits, challenges).any { it.isNotEmpty() }
+
+private val DATE = Regex("""\d{4}-\d{2}-\d{2}""")
+internal fun dateIn(name: String): String? = DATE.find(name)?.value
+
+/** Dates (yyyy-MM-dd) of daily backups to keep: the newest [daily], plus the oldest of each of the newest [monthly] months. */
+internal fun retainedDates(dates: Collection<String>, daily: Int = 7, monthly: Int = 6): Set<String> {
+    val sorted = dates.distinct().sortedDescending()
+    return sorted.take(daily).toSet() + sorted.groupBy { it.take(7) }.values.take(monthly).map { it.last() }
+}
 
 class BackupRepository(private val context: Context, private val db: AppDatabase) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -95,8 +112,16 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
     fun decodeBytes(bytes: ByteArray, password: CharArray? = null): BackupFile =
         decode((if (BackupCrypto.isEncrypted(bytes)) BackupCrypto.decrypt(bytes, requireNotNull(password)) else bytes).decodeToString())
 
-    /** Replaces all data atomically: on any failure nothing changes. */
-    suspend fun restore(b: BackupFile) = db.withTransaction {
+    /**
+     * Replaces all data atomically: on any failure nothing changes. The current data is saved as a safety
+     * copy first; if that fails, nothing is restored.
+     */
+    suspend fun restore(b: BackupFile) {
+        safetyCopy("restore")
+        replaceAll(b)
+    }
+
+    private suspend fun replaceAll(b: BackupFile) = db.withTransaction {
         clearAll()
         dao.insertDebts(b.debts)
         dao.insertWallets(b.wallets); dao.insertCategories(b.categories); dao.insertTxns(b.txns)
@@ -111,7 +136,11 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         dao.insertChallenges(b.challenges)
     }
 
-    suspend fun wipe() = db.withTransaction { clearAll() }
+    /** Saves a safety copy first (see [localCopies]); if that fails, nothing is deleted. */
+    suspend fun wipe() {
+        safetyCopy("wipe")
+        db.withTransaction { clearAll() }
+    }
 
     private suspend fun clearAll() {
         dao.clearFavorites(); dao.clearDayNotes(); dao.clearRoutines(); dao.clearQuits(); dao.clearChallenges(); dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
@@ -178,18 +207,86 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         return if (s.any { it == ',' || it == '"' || it == '\n' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
     }
 
-    /** Local auto-backup: one file per day in app storage, keeping the newest [keep]. */
-    suspend fun autoBackup(keep: Int = 7) {
-        val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "backups").apply { mkdirs() }
-        File(dir, "hos-${Dates.date(Dates.today())}.json").writeText(encode(snapshot()))
-        dir.listFiles { f -> f.name.startsWith("hos-") }?.sortedByDescending { it.name }?.drop(keep)?.forEach { it.delete() }
+    /** Restorable copies on this phone, private to the app and left out of Android cloud backup (the database itself is in it). */
+    private val localDir get() = File(context.noBackupFilesDir, "backups").apply { mkdirs() }
+
+    /** Older versions kept daily files in external app storage, which other apps can read on Android 10 and below. */
+    private fun moveLegacyFiles() {
+        val legacy = File(context.getExternalFilesDir(null) ?: return, "backups")
+        legacy.listFiles()?.forEach { f -> runCatching { f.copyTo(File(localDir, f.name), overwrite = false); f.delete() } }
+    }
+
+    /** Writes to a temp file, syncs, checks it decodes, then renames over [target], so a crash never leaves a broken file. */
+    private fun writeVerified(target: File, b: BackupFile) {
+        val tmp = File(target.path + ".tmp")
+        try {
+            tmp.outputStream().use { it.write(encode(b).toByteArray()); it.fd.sync() }
+            decode(tmp.readText())
+            check(tmp.renameTo(target)) { "Could not save backup" }
+        } finally {
+            tmp.delete()
+        }
     }
 
     /**
-     * Daily backup into a folder the person picked (SD card, Drive, Downloads…): one file per day,
-     * newest [keep] kept. With [password] the files are encrypted like manual protected backups.
+     * Daily auto-backup on this phone: one file per day, keeping the last 7 days and the first file of each of
+     * the last 6 months. An empty database is never saved, so a wipe or a bug can't rotate real backups out.
      */
-    suspend fun autoBackupToTree(tree: Uri, password: CharArray?, keep: Int = 7) {
+    suspend fun autoBackup() = withContext(Dispatchers.IO) {
+        val b = snapshot()
+        moveLegacyFiles()
+        if (!b.hasData()) return@withContext
+        writeVerified(File(localDir, "hos-${Dates.date(Dates.today())}.json"), b)
+        val daily = localDir.listFiles { f -> f.name.startsWith("hos-") && f.name.endsWith(".json") }.orEmpty()
+        val keep = retainedDates(daily.mapNotNull { dateIn(it.name) })
+        daily.filter { dateIn(it.name) !in keep }.forEach { it.delete() }
+    }
+
+    /** Copy of the current data taken before something replaces it. Kept apart from daily files; the newest 10 stay. */
+    private suspend fun safetyCopy(reason: String) = withContext(Dispatchers.IO) {
+        val b = snapshot()
+        if (!b.hasData()) return@withContext
+        writeVerified(File(localDir, "safety-$reason-${System.currentTimeMillis()}.json"), b)
+        localDir.listFiles { f -> f.name.startsWith("safety-") && f.name.endsWith(".json") }.orEmpty()
+            .sortedByDescending { it.lastModified() }.drop(10).forEach { it.delete() }
+    }
+
+    class LocalCopy(val label: String, val at: Long, internal val file: File)
+
+    /** Every copy kept on this phone, newest first: daily backups, safety copies and databases from before an update. */
+    suspend fun localCopies(): List<LocalCopy> = withContext(Dispatchers.IO) {
+        moveLegacyFiles()
+        val files = localDir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().map { f ->
+            val kind = when {
+                f.name.startsWith("safety-restore-") -> "Before restore"
+                f.name.startsWith("safety-wipe-") -> "Before delete all"
+                else -> "Daily backup"
+            }
+            LocalCopy(kind, f.lastModified(), f)
+        }
+        val updates = PreUpdateSnapshot.root(context).listFiles { f -> File(f, "hos.db").exists() }.orEmpty()
+            .map { LocalCopy("Before app update", File(it, "hos.db").lastModified(), it) }
+        (files + updates).sortedByDescending { it.at }
+    }
+
+    /** A pre-update copy is a raw database: open a scratch copy of it (Room migrates it) and read it out. */
+    suspend fun load(copy: LocalCopy): BackupFile = withContext(Dispatchers.IO) {
+        if (copy.file.isFile) return@withContext decode(copy.file.readText())
+        val work = File(context.cacheDir, "pre-update-read").apply { deleteRecursively(); mkdirs() }
+        try {
+            copy.file.listFiles()!!.forEach { it.copyTo(File(work, it.name)) }
+            val old = Room.databaseBuilder(context, AppDatabase::class.java, File(work, "hos.db").path).addMigrations(*ALL_MIGRATIONS).build()
+            try { BackupRepository(context, old).snapshot() } finally { old.close() }
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    /**
+     * Daily backup into a folder the person picked (SD card, Drive, Downloads…): one file per day, kept like
+     * [autoBackup]. With [password] the files are encrypted like manual protected backups.
+     */
+    suspend fun autoBackupToTree(tree: Uri, password: CharArray?) {
         val resolver = context.contentResolver
         val dir = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
         val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, android.provider.DocumentsContract.getDocumentId(dir))
@@ -200,16 +297,24 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
                 if (name.startsWith("hos-auto-")) existing += name to android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, cur.getString(0))
             }
         }
+        val b = snapshot()
+        if (!b.hasData()) return
         val ext = if (password != null) "hosbackup" else "json"
-        val name = "hos-auto-${Dates.date(Dates.today())}.$ext"
-        existing.filter { it.first == name }.forEach { android.provider.DocumentsContract.deleteDocument(resolver, it.second) }
+        // Unique name: the new file is written and checked before older ones are removed.
+        val name = "hos-auto-${Dates.date(Dates.today())}-${System.currentTimeMillis()}.$ext"
         val file = android.provider.DocumentsContract.createDocument(resolver, dir, if (password != null) "application/octet-stream" else "application/json", name)
             ?: error("Could not create backup file")
-        val bytes = encode(snapshot()).toByteArray().let { if (password != null) BackupCrypto.encrypt(it, password) else it }
-        resolver.openOutputStream(file, "wt")?.use { it.write(bytes) } ?: error("Could not write backup file")
-        (existing.filter { it.first != name } + (name to file)).sortedByDescending { it.first }.drop(keep)
-            .forEach { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, it.second) } }
+        try {
+            val bytes = encode(b).toByteArray().let { if (password != null) BackupCrypto.encrypt(it, password) else it }
+            resolver.openOutputStream(file, "wt")?.use { it.write(bytes) } ?: error("Could not write backup file")
+            decodeBytes(readBytes(file), password)
+        } catch (e: Exception) {
+            runCatching { android.provider.DocumentsContract.deleteDocument(resolver, file) }
+            throw e
+        }
+        val today = dateIn(name)
+        existing.filter { dateIn(it.first) == today }.forEach { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, it.second) } }
+        val keep = retainedDates(existing.mapNotNull { dateIn(it.first) } + listOfNotNull(today))
+        existing.filter { dateIn(it.first) !in keep }.forEach { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, it.second) } }
     }
-
-    fun autoBackupDir(): String = File(context.getExternalFilesDir(null) ?: context.filesDir, "backups").absolutePath
 }

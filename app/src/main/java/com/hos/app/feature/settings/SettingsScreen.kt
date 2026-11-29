@@ -80,6 +80,7 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
     var open by rememberSaveable { mutableStateOf("appearance") }
     var dialog by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<BackupFile?>(null) }
+    var localCopies by remember { mutableStateOf<List<com.hos.app.core.backup.BackupRepository.LocalCopy>?>(null) }
     var exportPassword by remember { mutableStateOf<CharArray?>(null) }
     val walletRows by remember { app.database.moneyDao().observeWalletBalances() }.collectAsStateWithLifecycle(emptyList())
     val wallets = walletRows.map { it.wallet }.filter { !it.isArchived }
@@ -257,9 +258,15 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                 description = if (s.lastBackupAt > 0) "Last backup ${Dates.relativeDay(Dates.dayOf(s.lastBackupAt))}" else "Never backed up") {
                 PillButton("Export backup (JSON)", { dialog = "exportPw" }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.TONAL)
                 PillButton("Restore from backup", { importJson.launch(arrayOf("application/json", "*/*")) }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
+                PillButton("Restore a copy kept on this phone", {
+                    scope.launch {
+                        val copies = app.backup.localCopies()
+                        if (copies.isEmpty()) snackbar?.show("No copies on this phone yet") else localCopies = copies
+                    }
+                }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
                 PillButton("Export CSV (zip)", { exportCsv.launch("hos-export-${Dates.date(Dates.today())}.zip") }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
                 SwitchRow("Daily auto-backup", s.autoBackup, { set(Keys.autoBackup, it) },
-                    if (s.backupTreeUri.isEmpty()) "Keeps 7 days in app storage — lost if the phone is reset. Pick a folder below." else "Keeps 7 days in your chosen folder")
+                    if (s.backupTreeUri.isEmpty()) "Keeps the last 7 days and 6 monthly copies on this phone — lost if the phone is reset or lost. Pick a folder below." else "Keeps the last 7 days and 6 monthly copies on this phone and in your chosen folder")
                 ValueRow("Backup folder", if (s.backupTreeUri.isEmpty()) "App storage" else android.net.Uri.parse(s.backupTreeUri).lastPathSegment?.substringAfterLast(':')?.ifBlank { "Chosen folder" } ?: "Chosen folder",
                     { pickFolder.launch(null) }, HosIcons.Archive)
                 if (s.backupTreeUri.isNotEmpty()) {
@@ -379,11 +386,14 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                 if (pw != null) exportLocked.launch("$name.hosbackup") else exportJson.launch("$name.json") },
             onDismiss = { if (dialog == "exportPw") dialog = null },
         )
-        "wipe" -> ConfirmDialog("Delete everything?", "All wallets, records, goals, habits and tasks are erased. Export a backup first. This can't be undone.", "Delete all", {
+        "wipe" -> ConfirmDialog("Delete everything?", "All wallets, records, goals, habits and tasks are erased. A safety copy stays on this phone (Restore a copy kept on this phone), but export a backup too if you're resetting the phone.", "Delete all", {
             dialog = "wipe2"
         }, { if (dialog == "wipe") dialog = null })
-        "wipe2" -> ConfirmDialog("Are you sure?", "Last chance — this permanently erases all data.", "Erase", {
-            scope.launch { app.backup.wipe(); app.database.moneyDao().insertCategories(com.hos.app.core.database.Seed.categories); app.database.taskDao().insertLists(com.hos.app.core.database.Seed.lists); snackbar?.show("All data deleted") }
+        "wipe2" -> ConfirmDialog("Are you sure?", "Last chance — this erases all data.", "Erase", {
+            scope.launch {
+                runCatching { app.backup.wipe(); app.database.moneyDao().insertCategories(com.hos.app.core.database.Seed.categories); app.database.taskDao().insertLists(com.hos.app.core.database.Seed.lists) }
+                    .onSuccess { snackbar?.show("All data deleted") }.onFailure { snackbar?.show("Couldn't save a safety copy — nothing deleted") }
+            }
         }, { dialog = null })
     }
     lockedFile?.let { bytes ->
@@ -399,10 +409,18 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
             onDismiss = { lockedFile = null },
         )
     }
+    localCopies?.let { copies ->
+        val fmt = remember { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT) }
+        ChoiceDialog("Copies on this phone", copies.map { "${it.label} · ${fmt.format(java.util.Date(it.at))}" }, -1, { i ->
+            scope.launch {
+                runCatching { app.backup.load(copies[i]) }.onSuccess { pendingRestore = it }.onFailure { snackbar?.show(it.message ?: "Could not read that copy") }
+            }
+        }, { localCopies = null })
+    }
     pendingRestore?.let { b ->
         ConfirmDialog(
             "Restore backup?",
-            "From ${Dates.shortDate(Dates.dayOf(b.createdAt))}: ${b.txns.size} records, ${b.goals.size} goals, ${b.habits.size} habits, ${b.tasks.size} tasks. This replaces all current data.",
+            "From ${Dates.shortDate(Dates.dayOf(b.createdAt))}: ${b.txns.size} records, ${b.goals.size} goals, ${b.habits.size} habits, ${b.tasks.size} tasks. This replaces all current data; a safety copy of it stays on this phone.",
             "Restore",
             { scope.launch { runCatching { app.backup.restore(b); app.rescheduleAll() }.onSuccess { snackbar?.show("Backup restored") }.onFailure { snackbar?.show("Restore failed — nothing changed") } } },
             { pendingRestore = null },

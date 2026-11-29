@@ -1,5 +1,6 @@
 package com.hos.app
 
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.graphics.Color.TRANSPARENT
 import android.os.Build
@@ -67,6 +68,7 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) backgroundedAt = System.currentTimeMillis()
+        (application as HosApplication).let { app -> app.applicationScope.launch(kotlinx.coroutines.Dispatchers.IO) { app.runAutoBackupIfDue() } }
     }
 
     private fun promptUnlock() = AppLock.authenticate(this, "Unlock HOS") { markUnlocked() }
