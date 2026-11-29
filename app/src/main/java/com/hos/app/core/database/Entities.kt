@@ -268,7 +268,7 @@ data class Habit(
     @ColumnInfo(defaultValue = "127") val scheduleDays: Int = 127,
 )
 
-object TimeOfDay { const val ANY = 0; const val MORNING = 1; const val AFTERNOON = 2; const val EVENING = 3 }
+object TimeOfDay { const val ANY = 0; const val MORNING = 1; const val AFTERNOON = 2; const val EVENING = 3; const val NIGHT = 4 }
 
 /** A bad habit being quit: clean since [startMillis]; a relapse starts the count again. */
 @Immutable @Serializable
@@ -283,6 +283,35 @@ data class Quit(
     val bestMillis: Long = 0,
     val relapses: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
+    /** The person's own reason for quitting, shown when a craving hits. */
+    @ColumnInfo(defaultValue = "") val reason: String = "",
+    /** Of the current run's savings, how much was already moved into a savings wallet. */
+    @ColumnInfo(defaultValue = "0") val movedMinor: Long = 0,
+)
+
+object QuitEventKind { const val URGE = 0; const val SLIP = 1 }
+
+/**
+ * Quit tracker log. An urge has [intensity] 1..5, [feeling] and [place]. A slip keeps the tracker's state before it
+ * ([prevStartMillis], [prevBestMillis], [prevMovedMinor]) so a slip logged by mistake can be undone.
+ */
+@Immutable @Serializable
+@Entity(
+    tableName = "quit_event",
+    foreignKeys = [ForeignKey(Quit::class, ["id"], ["quitId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("quitId")],
+)
+data class QuitEvent(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val quitId: Long,
+    val atMillis: Long,
+    val kind: Int = QuitEventKind.URGE,
+    val intensity: Int = 0,
+    val feeling: String = "",
+    val place: String = "",
+    val prevStartMillis: Long = 0,
+    val prevBestMillis: Long = 0,
+    val prevMovedMinor: Long = 0,
 )
 
 object ChallengeKind { const val DAYS = 0; const val TOTAL = 1 }
@@ -429,4 +458,6 @@ data class TaskRow(
     val subtaskDone: Int,
     /** Title of the unfinished task this one waits on, if any. */
     val blockedBy: String? = null,
+    /** Life goal through the linked habit. */
+    val goalId: Long? = null,
 )

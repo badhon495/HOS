@@ -30,6 +30,9 @@ import com.hos.app.HosApplication
 import com.hos.app.core.database.DayNote
 import com.hos.app.core.habits.HabitStats
 import com.hos.app.ui.HosCard
+import com.hos.app.ui.money
+import com.hos.app.core.habits.observeStats
+import kotlinx.coroutines.flow.first
 import com.hos.app.ui.HosTextField
 import com.hos.app.ui.theme.HosTheme
 import kotlinx.coroutines.launch
@@ -91,6 +94,61 @@ fun moodPattern(stats: HabitStats, notes: List<DayNote>): Pair<Double, Double>? 
     return done.map { it.mood }.average() to notDone.map { it.mood }.average()
 }
 
+/**
+ * "What affects my mood": over the last 30 finished days, how mood differs on days a habit was done,
+ * a task was finished, and how spending differs on good and bad days. Links, not causes.
+ */
+@Composable
+private fun MoodInsightsCard(app: HosApplication, today: Long) {
+    val c = HosTheme.colors
+    val settings by app.prefs.settings.collectAsStateWithLifecycle(com.hos.app.core.datastore.AppSettings())
+    val moods by remember { app.database.habitDao().observeMoods() }.collectAsStateWithLifecycle(emptyList())
+    val days = remember(today) { ((today - 30) until today).toList() }
+    val rated = moods.count { it.epochDay in days }
+    val lines by androidx.compose.runtime.produceState(emptyList<String>(), moods, settings.currencySymbol) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val from = com.hos.app.core.time.Dates.startOfDay(days.first())
+            val to = com.hos.app.core.time.Dates.startOfDay(today)
+            val spend = app.database.moneyDao().between(from, to).filter { it.txn.type == com.hos.app.core.database.TxnType.EXPENSE }
+                .groupBy { com.hos.app.core.time.Dates.dayOf(it.txn.epochMillis) }
+                .mapValues { (_, r) -> r.sumOf { kotlin.math.round(it.txn.amountMinor * it.walletRate).toLong() } }
+            val habits = app.database.habitDao().observeStats(today).first().map { st -> st.habit.name to { d: Long -> st.completedAt(d) } }
+            val tasks = app.database.taskDao().completedTimes(from, to).groupingBy { com.hos.app.core.time.Dates.dayOf(it) }.eachCount()
+            val moodByDay = moods.filter { it.epochDay in days }.associate { it.epochDay to it.mood }
+            com.hos.app.core.insights.Patterns.find(days, spend, habits, moodByDay, limit = 10, tasksDone = tasks).mapNotNull { p ->
+                when (p) {
+                    is com.hos.app.core.insights.Pattern.HabitMood -> moodLine("you do ${p.habit}", p.done, p.missed)
+                    is com.hos.app.core.insights.Pattern.TasksMood -> moodLine("you finish a task", p.withTasks, p.without)
+                    is com.hos.app.core.insights.Pattern.MoodSpend -> spendLine(p.good, p.bad) { settings.money(it) }
+                    is com.hos.app.core.insights.Pattern.HabitSpend -> null // about money, not mood; shown on Budget
+                }
+            }.take(4)
+        }
+    }
+    HosCard(Modifier.padding(top = 10.dp)) {
+        Text("What affects your mood", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        Text("Last 30 days", fontSize = 12.sp, color = c.faint)
+        when {
+            lines.isNotEmpty() -> lines.forEach { Text(it, fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 8.dp)) }
+            rated < 10 -> Text("Check in on at least 10 days this month to see what lifts or lowers your mood ($rated so far).", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 8.dp))
+            else -> Text("No clear links yet. Your mood looks about the same whatever you did.", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (lines.isNotEmpty()) Text("Links in your own data, not proof of cause.", fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/** "Your mood is higher on days you walk (4.2 vs 3.1)." */
+internal fun moodLine(what: String, on: Double, off: Double): String =
+    "Your mood is ${if (on > off) "higher" else "lower"} on days $what (%.1f vs %.1f).".format(on, off)
+
+/** "You spend 40% more on bad-mood days (৳700 vs ৳500 a day)." */
+internal fun spendLine(good: Long, bad: Long, money: (Long) -> String): String {
+    val more = bad > good
+    val (hi, lo) = if (more) bad to good else good to bad
+    val pct = if (lo > 0) ((hi - lo) * 100 / lo) else 100
+    return "You spend $pct% more on ${if (more) "bad" else "good"}-mood days (${money(hi)} vs ${money(lo)} a day)."
+}
+
 /** Mood calendar: a year of check-ins, coloured by mood; tap a day to see or change it. */
 @Composable
 fun MoodCalendarScreen(app: HosApplication, onBack: () -> Unit) {
@@ -124,6 +182,7 @@ fun MoodCalendarScreen(app: HosApplication, onBack: () -> Unit) {
                 }
             }
         }
+        item { MoodInsightsCard(app, today) }
         items(12) { i ->
             val month = first.withMonth(i + 1)
             if (month.toEpochDay() > today) return@items

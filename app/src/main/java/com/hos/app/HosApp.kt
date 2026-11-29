@@ -175,7 +175,7 @@ fun HosApp(
                 MainActivity.OPEN_NEW_TASK -> nav.navigate(Routes.taskEdit())
                 MainActivity.OPEN_REVIEW -> nav.navigate(Routes.review())
                 MainActivity.OPEN_HOME -> nav.navigate(Routes.HOME) { launchSingleTop = true }
-                else -> if (pendingOpen.startsWith("txn?") || pendingOpen.startsWith("plan/")) nav.navigate(pendingOpen)
+                else -> if (pendingOpen.startsWith("txn?") || pendingOpen.startsWith("plan/") || pendingOpen == Routes.GROWTH) nav.navigate(pendingOpen)
             }
             onPendingOpenConsumed()
         }

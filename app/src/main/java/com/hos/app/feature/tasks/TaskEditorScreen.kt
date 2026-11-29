@@ -146,6 +146,8 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
                     },
                     task.remindAtMillis?.let { "${Dates.relativeDay(Dates.dayOf(it))} at ${Dates.time(Dates.minuteOfDay(it))}" },
                 )
+                // Reminder day is independent of the due date ("due Friday, remind me Thursday 8 PM").
+                if (task.remindAtMillis != null) ValueRow("Reminder day", Dates.relativeDay(Dates.dayOf(task.remindAtMillis!!)), { dialog = "remindDay" }, HosIcons.Calendar)
                 if (task.remindAtMillis != null) ValueRow("Reminder time", Dates.time(Dates.minuteOfDay(task.remindAtMillis!!)), { dialog = "remind" }, HosIcons.Bell)
             }
 
@@ -287,6 +289,9 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
             task = task.copy(startEpochDay = d, dueEpochDay = due, remindAtMillis = task.remindAtMillis?.plus(shift * 86_400_000L))
         }, { dialog = null })
         "time" -> MinutePickerDialog(task.dueMinute ?: (9 * 60), { m -> task = task.copy(dueMinute = m) }, { dialog = null })
+        "remindDay" -> DayPickerDialog(Dates.dayOf(task.remindAtMillis!!), { d ->
+            task = task.copy(remindAtMillis = Dates.millis(d, Dates.minuteOfDay(task.remindAtMillis!!)))
+        }, { dialog = null })
         "remind" -> MinutePickerDialog(Dates.minuteOfDay(task.remindAtMillis!!), { m ->
             task = task.copy(remindAtMillis = Dates.millis(Dates.dayOf(task.remindAtMillis!!), m))
         }, { dialog = null })

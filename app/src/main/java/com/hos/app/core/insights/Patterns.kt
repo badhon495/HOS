@@ -13,6 +13,10 @@ sealed interface Pattern {
     data class HabitMood(val habit: String, val done: Double, val missed: Double) : Pattern {
         override val strength get() = abs(done - missed) / 4
     }
+    /** Average mood on days at least one task was finished vs days with none. */
+    data class TasksMood(val withTasks: Double, val without: Double) : Pattern {
+        override val strength get() = abs(withTasks - without) / 4
+    }
     /** Average spending on good-mood (4–5) vs bad-mood (1–2) days. */
     data class MoodSpend(val good: Long, val bad: Long) : Pattern {
         override val strength get() = abs(good - bad).toDouble() / maxOf(good, bad).coerceAtLeast(1)
@@ -31,6 +35,7 @@ object Patterns {
      */
     fun find(
         days: List<Long>, spend: Map<Long, Long>, habits: List<Pair<String, (Long) -> Boolean>>, moods: Map<Long, Int>, limit: Int = 4,
+        tasksDone: Map<Long, Int> = emptyMap(),
     ): List<Pattern> {
         val out = ArrayList<Pattern>()
         fun avg(ds: List<Long>) = ds.sumOf { spend[it] ?: 0L } / ds.size
@@ -45,6 +50,13 @@ object Patterns {
             if (mOn.size >= MIN_DAYS && mOff.size >= MIN_DAYS) {
                 val p = Pattern.HabitMood(name, mOn.average(), mOff.average())
                 if (abs(p.done - p.missed) >= MIN_MOOD_GAP) out += p
+            }
+        }
+        if (tasksDone.isNotEmpty()) {
+            val (busy, idle) = days.filter { it in moods }.partition { (tasksDone[it] ?: 0) > 0 }
+            if (busy.size >= MIN_DAYS && idle.size >= MIN_DAYS) {
+                val p = Pattern.TasksMood(busy.map { moods[it]!! }.average(), idle.map { moods[it]!! }.average())
+                if (abs(p.withTasks - p.without) >= MIN_MOOD_GAP) out += p
             }
         }
         val good = days.filter { (moods[it] ?: 0) >= 4 }

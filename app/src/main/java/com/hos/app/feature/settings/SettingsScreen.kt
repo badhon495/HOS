@@ -118,6 +118,51 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) scope.launch { runCatching { app.backup.exportCsv(uri) }.onSuccess { snackbar?.show("CSV exported") }.onFailure { snackbar?.show("Export failed") } }
     }
+    // Google Drive: the action waiting on the consent screen, retried once the person approves.
+    var driveBusy by remember { mutableStateOf(false) }
+    var drivePending by rememberSaveable { mutableStateOf<String?>(null) }
+    var driveAction: (String) -> Unit = {}
+    val driveConsent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        val action = drivePending
+        drivePending = null
+        if (r.resultCode == android.app.Activity.RESULT_OK && action != null) driveAction(action)
+    }
+    driveAction = { action ->
+        if (!driveBusy) {
+            driveBusy = true
+            scope.launch {
+                try {
+                    when (action) {
+                        "signIn" -> com.hos.app.core.backup.Drive.signIn(context, com.hos.app.BuildConfig.DRIVE_WEB_CLIENT_ID)?.let { email ->
+                            app.prefs.set(Keys.driveAccount, email)
+                            app.prefs.set(Keys.driveFileId, "")
+                            // Ask for Drive permission straight away, so the first backup doesn't stop for it later.
+                            com.hos.app.core.backup.Drive.token(context, email)
+                            snackbar?.show("Signed in as $email")
+                        }
+                        "backup" -> { app.driveBackup(context); snackbar?.show("Backed up to Google Drive") }
+                        "restore" -> {
+                            val bytes = app.driveDownload(context)
+                            when {
+                                bytes == null -> snackbar?.show("No HOS backup on this Google Drive yet")
+                                com.hos.app.core.backup.BackupCrypto.isEncrypted(bytes) -> lockedFile = bytes
+                                else -> pendingRestore = app.backup.decodeBytes(bytes)
+                            }
+                        }
+                    }
+                } catch (e: com.hos.app.core.backup.Drive.NeedsConsent) {
+                    drivePending = action
+                    driveConsent.launch(androidx.activity.result.IntentSenderRequest.Builder(e.intent.intentSender).build())
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    snackbar?.show(e.message ?: "Google Drive didn't work")
+                } finally {
+                    driveBusy = false
+                }
+            }
+        }
+    }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -281,6 +326,28 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                         }
                     }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
                     Text("Use app storage instead", fontSize = 13.sp, color = c.sage, modifier = Modifier.clickable { set(Keys.backupTreeUri, ""); set(Keys.backupPasswordSealed, "") }.padding(vertical = 6.dp))
+                }
+                com.hos.app.ui.SectionTitle("Google Drive")
+                if (com.hos.app.BuildConfig.DRIVE_WEB_CLIENT_ID.isBlank()) {
+                    Text("Google Drive backup isn't set up in this build (no DRIVE_WEB_CLIENT_ID in local.properties).", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(vertical = 4.dp))
+                } else if (s.driveAccount.isEmpty()) {
+                    Text("Keep a copy in your own Google Drive, so a lost or reset phone doesn't take your data with it. HOS can only see the file it creates.", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(vertical = 4.dp))
+                    PillButton(if (driveBusy) "Signing in…" else "Sign in to Google Drive", { driveAction("signIn") }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.TONAL, enabled = !driveBusy)
+                } else {
+                    Text(s.driveAccount + " · " + if (s.lastDriveBackupAt > 0) "last backup ${Dates.relativeDay(Dates.dayOf(s.lastDriveBackupAt))} at ${Dates.time(Dates.minuteOfDay(s.lastDriveBackupAt))}" else "not backed up yet",
+                        fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(vertical = 4.dp))
+                    SwitchRow("Back up to Drive daily", s.driveAuto, { set(Keys.driveAuto, it) }, "With the daily auto-backup, when there's internet")
+                    if (s.backupTreeUri.isEmpty()) SwitchRow("Protect backups", s.backupPasswordSealed.isNotEmpty(), { on ->
+                        if (on) dialog = "autoPw" else set(Keys.backupPasswordSealed, "")
+                    }, "Encrypt the Drive copy with a password (kept in the phone's secure key store)")
+                    PillButton(if (driveBusy) "Working…" else "Back up to Drive now", { driveAction("backup") }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.TONAL, enabled = !driveBusy)
+                    PillButton("Restore from Drive", { driveAction("restore") }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE, enabled = !driveBusy)
+                    Text("Sign out of Google Drive", fontSize = 13.sp, color = c.sage, modifier = Modifier.clickable(enabled = !driveBusy) {
+                        scope.launch {
+                            com.hos.app.core.backup.Drive.signOut(context)
+                            app.prefs.set(Keys.driveAccount, ""); app.prefs.set(Keys.driveFileId, "")
+                        }
+                    }.padding(vertical = 6.dp))
                 }
                 PillButton("Delete all data", { dialog = "wipe" }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.TERRA)
             }

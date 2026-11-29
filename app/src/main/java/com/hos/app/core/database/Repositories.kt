@@ -153,6 +153,50 @@ class HabitRepository(private val context: Context, val dao: HabitDao, private v
         return saved.id
     }
 
+    suspend fun saveQuit(q: Quit): Long {
+        val id = dao.upsertQuit(q).takeIf { q.id == 0L } ?: q.id
+        Reminders.scheduleQuit(context, q.copy(id = id))
+        return id
+    }
+
+    suspend fun deleteQuit(q: Quit) {
+        Reminders.cancelQuit(context, q.id)
+        dao.deleteQuit(q)
+    }
+
+    /** Logs the slip with the state before it, so [undoSlip] can put it back. */
+    suspend fun slip(q: Quit, now: Long = System.currentTimeMillis()) {
+        dao.upsertQuitEvent(QuitEvent(quitId = q.id, atMillis = now, kind = QuitEventKind.SLIP,
+            prevStartMillis = q.startMillis, prevBestMillis = q.bestMillis, prevMovedMinor = q.movedMinor))
+        saveQuit(com.hos.app.core.habits.QuitMath.relapse(q, now))
+    }
+
+    /** Undoes the most recent slip; false when there is none. */
+    suspend fun undoSlip(quitId: Long): Boolean {
+        val q = dao.quit(quitId) ?: return false
+        val e = dao.lastSlip(quitId) ?: return false
+        dao.deleteQuitEvent(e)
+        saveQuit(q.copy(startMillis = e.prevStartMillis, bestMillis = e.prevBestMillis, movedMinor = e.prevMovedMinor, relapses = (q.relapses - 1).coerceAtLeast(0)))
+        return true
+    }
+
+    suspend fun logUrge(quitId: Long, intensity: Int, feeling: String, place: String, now: Long = System.currentTimeMillis()) {
+        dao.upsertQuitEvent(QuitEvent(quitId = quitId, atMillis = now, kind = QuitEventKind.URGE, intensity = intensity.coerceIn(1, 5),
+            feeling = feeling.trim().take(40), place = place.trim().take(40)))
+    }
+
+    /** Moves this run's not-yet-moved savings from the first spending wallet into the first savings wallet. Returns the amount, or null. */
+    suspend fun moveQuitSavings(q: Quit, now: Long = System.currentTimeMillis()): Long? {
+        val amount = com.hos.app.core.habits.QuitMath.unmoved(q, now).takeIf { it > 0 } ?: return null
+        val wallets = moneyDao.wallets().filter { !it.isArchived }
+        val from = wallets.firstOrNull { it.kind == WalletKind.LIQUID } ?: return null
+        val to = wallets.firstOrNull { it.kind == WalletKind.SAVINGS } ?: return null
+        moneyDao.upsertTxn(Txn(type = TxnType.TRANSFER, amountMinor = amount, walletId = from.id, toWalletId = to.id,
+            title = "Saved by quitting ${q.name}", tags = "quit", epochMillis = now))
+        dao.upsertQuit(q.copy(movedMinor = q.movedMinor + amount))
+        return amount
+    }
+
     suspend fun deleteHabit(h: Habit) {
         Reminders.cancelHabit(context, h.id)
         dao.deleteHabit(h)

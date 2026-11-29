@@ -62,6 +62,12 @@ class GeminiTest {
         (p("spent 150000 food wedding #family for health") as QuickEntry.Record).let { assertEquals(15_000_000L, it.amountMinor) }
     }
 
+    @Test fun readsTaskOrder() {
+        assertEquals(listOf(2, 0, 1), Gemini.parseOrder("3, 1, 2", 3))
+        assertEquals(listOf(1, 0, 2), Gemini.parseOrder("2, 2, 9", 3)) // duplicates and out-of-range dropped, rest appended
+        assertThrows(Gemini.GeminiException::class.java) { Gemini.parseOrder("no idea", 3) }
+    }
+
     @Test fun readsReplies() {
         val ok = """{"candidates":[{"content":{"parts":[{"text":"thinking…","thought":true},{"text":"spent 200 food lunch\n"}]}}]}"""
         assertEquals("spent 200 food lunch", Gemini.parseReply(ok))

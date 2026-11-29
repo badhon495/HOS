@@ -655,7 +655,8 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
                 val habits = app.database.habitDao().observeStats(vm.today).first().filter { !it.habit.isArchived }
                     .map { st -> st.habit.name to { d: Long -> st.completedAt(d) } }
                 val moods = app.database.habitDao().dayNotesBetween(days.first(), vm.today).filter { it.mood > 0 }.associate { it.epochDay to it.mood }
-                com.hos.app.core.insights.Patterns.find(days, spend, habits, moods)
+                val tasks = app.database.taskDao().completedTimes(Dates.startOfDay(days.first()), Dates.startOfDay(vm.today)).groupingBy { Dates.dayOf(it) }.eachCount()
+                com.hos.app.core.insights.Patterns.find(days, spend, habits, moods, tasksDone = tasks)
             }
         }
         if (patterns.isNotEmpty()) HosCard(Modifier.padding(bottom = 12.dp)) {
@@ -667,11 +668,13 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
                     else "You spend ${pctMore(p.done, p.missed)}% more on days you do ${p.habit} (${s.settings.money(p.done)} vs ${s.settings.money(p.missed)} a day)."
                     is com.hos.app.core.insights.Pattern.HabitMood ->
                         "Mood averages %.1f on days you do %s, %.1f on other days.".format(p.done, p.habit, p.missed)
+                    is com.hos.app.core.insights.Pattern.TasksMood ->
+                        "Mood averages %.1f on days you finish a task, %.1f on other days.".format(p.withTasks, p.without)
                     is com.hos.app.core.insights.Pattern.MoodSpend ->
                         "On good-mood days you spend ${s.settings.money(p.good)} a day; on bad-mood days ${s.settings.money(p.bad)}."
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-                    IconBadge(if (p is com.hos.app.core.insights.Pattern.HabitMood) "heart" else "sparkles", c.sage, size = 30.dp)
+                    IconBadge(if (p is com.hos.app.core.insights.Pattern.HabitMood || p is com.hos.app.core.insights.Pattern.TasksMood) "heart" else "sparkles", c.sage, size = 30.dp)
                     Spacer(Modifier.width(10.dp))
                     Text(text, fontSize = 13.sp, color = c.dim)
                 }

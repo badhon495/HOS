@@ -88,6 +88,7 @@ class HosApplication : Application() {
     suspend fun rescheduleAll() {
         database.habitDao().habitsWithReminders().forEach { Reminders.scheduleHabit(this, it) }
         database.taskDao().pendingReminders(System.currentTimeMillis()).forEach { Reminders.scheduleTask(this, it) }
+        database.backupDao().quits().forEach { Reminders.scheduleQuit(this, it) }
         rescheduleDaily()
     }
 
@@ -109,11 +110,55 @@ class HosApplication : Application() {
         runCatching { runAutoBackup() }.onSuccess { prefs.set(Keys.lastBackupAt, System.currentTimeMillis()) }
     }
 
-    /** Always to app storage, and also to the chosen folder when there is one. */
+    private suspend fun backupPassword(): CharArray? = prefs.current().backupPasswordSealed.takeIf { it.isNotEmpty() }?.let {
+        com.hos.app.core.backup.KeystoreBox.open(it) ?: error("Set the backup password again in Settings")
+    }
+
+    /**
+     * Uploads the current data to Google Drive, replacing the previous upload (Drive keeps older revisions).
+     * [context] is the activity when the person taps a button, so a consent screen can follow
+     * ([com.hos.app.core.backup.Drive.NeedsConsent]); the app context in the background.
+     */
+    suspend fun driveBackup(context: android.content.Context) {
+        val s = prefs.current()
+        require(s.driveAccount.isNotEmpty()) { "Sign in to Google Drive first" }
+        val password = backupPassword()
+        val bytes = try { backup.currentBytes(password) } finally { password?.fill(' ') } ?: error("Nothing to back up yet")
+        val drive = com.hos.app.core.backup.Drive
+        val token = drive.token(context, s.driveAccount)
+        val id = try {
+            drive.upload(token, s.driveFileId.ifEmpty { null } ?: drive.findFile(token), bytes)
+        } catch (e: com.hos.app.core.backup.Drive.HttpError) {
+            // The cached file was deleted on Drive: look it up again by name, or create a new one.
+            if (e.code != 404 || s.driveFileId.isEmpty()) throw e
+            drive.upload(token, drive.findFile(token), bytes)
+        }
+        prefs.set(Keys.driveFileId, id)
+        prefs.set(Keys.lastDriveBackupAt, System.currentTimeMillis())
+    }
+
+    /** The backup file from Google Drive, or null when there is none. */
+    suspend fun driveDownload(context: android.content.Context): ByteArray? {
+        val s = prefs.current()
+        val drive = com.hos.app.core.backup.Drive
+        val token = drive.token(context, s.driveAccount)
+        val cached = s.driveFileId.ifEmpty { null }
+        val id = cached ?: drive.findFile(token) ?: return null
+        return try {
+            drive.download(token, id)
+        } catch (e: com.hos.app.core.backup.Drive.HttpError) {
+            if (e.code != 404 || cached == null) throw e
+            drive.findFile(token)?.let { drive.download(token, it) }
+        }
+    }
+
+    /** Always to app storage, and also to the chosen folder and Google Drive when set up. */
     suspend fun runAutoBackup() {
         // A failing phone copy (e.g. storage full) must not stop the folder copy.
         val local = runCatching { backup.autoBackup() }
         val s = prefs.current()
+        // Drive failures (offline, consent revoked) stay quiet here; Settings shows when the last Drive backup ran.
+        if (s.driveAccount.isNotEmpty() && s.driveAuto) runCatching { driveBackup(this) }
         if (s.backupTreeUri.isEmpty()) return local.getOrThrow()
         // After a phone restore the Keystore key is gone: fail rather than write the folder copy unencrypted.
         val password = s.backupPasswordSealed.takeIf { it.isNotEmpty() }?.let {

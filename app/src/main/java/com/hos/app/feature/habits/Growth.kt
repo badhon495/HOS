@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -85,6 +87,12 @@ fun GrowthScreen(app: HosApplication, onBack: () -> Unit) {
     var editQuit by remember { mutableStateOf<Quit?>(null) }
     var slip by remember { mutableStateOf<Quit?>(null) }
     var editChallenge by remember { mutableStateOf<Challenge?>(null) }
+    var craving by remember { mutableStateOf<Quit?>(null) }
+    val events by remember { dao.observeQuitEvents() }.collectAsStateWithLifecycle(emptyList())
+    val wallets by remember { app.database.moneyDao().observeWalletBalances() }.collectAsStateWithLifecycle(emptyList())
+    val canMove = wallets.any { !it.wallet.isArchived && it.wallet.kind == com.hos.app.core.database.WalletKind.LIQUID } &&
+        wallets.any { !it.wallet.isArchived && it.wallet.kind == com.hos.app.core.database.WalletKind.SAVINGS }
+    val snackbar = com.hos.app.ui.LocalSnackbar.current
 
     // Mark challenges finished the moment they're reached, so the badge (and its date) stays even if entries change later.
     LaunchedEffect(challenges, stats, entries) {
@@ -104,15 +112,28 @@ fun GrowthScreen(app: HosApplication, onBack: () -> Unit) {
                 HosCard(Modifier.padding(bottom = 8.dp), onClick = { editQuit = q }) {
                     Text(q.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                     Text(QuitMath.duration(QuitMath.cleanMillis(q, now)) + " clean", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = c.sage)
+                    val mine = events.filter { it.quitId == q.id }
+                    val slips = mine.filter { it.kind == com.hos.app.core.database.QuitEventKind.SLIP }
+                    val urges = mine.filter { it.kind == com.hos.app.core.database.QuitEventKind.URGE }
+                    // The year's total survives a slip, so one bad day doesn't wipe the bigger number.
+                    val yearDays = QuitMath.cleanDaysThisYear(q, slips, now)
+                    Text("$yearDays clean day${if (yearDays == 1L) "" else "s"} this year", fontSize = 13.sp, color = c.text)
                     val parts = listOfNotNull(
                         "best ${QuitMath.duration(QuitMath.best(q, now))}",
                         q.relapses.takeIf { it > 0 }?.let { "$it slip${if (it == 1) "" else "s"}" },
                         q.costPerDayMinor.takeIf { it > 0 }?.let { "${settings.money(QuitMath.saved(q, now))} saved" },
+                        urges.size.takeIf { it > 0 }?.let { "$it urge${if (it == 1) "" else "s"} logged" },
                     )
                     Text(parts.joinToString(" · "), fontSize = 12.sp, color = c.dim)
-                    Row(Modifier.padding(top = 8.dp)) {
+                    QuitMath.urgeSummary(urges, now)?.let { Text(it, fontSize = 12.sp, color = c.sage, modifier = Modifier.padding(top = 4.dp)) }
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton("Craving now", { craving = q })
                         PillButton("I slipped", { slip = q }, style = PillStyle.OUTLINE)
                     }
+                    val unmoved = QuitMath.unmoved(q, now)
+                    if (canMove && unmoved > 0) PillButton("Move ${settings.money(unmoved)} to savings", {
+                        app.applicationScope.launch { app.habits.moveQuitSavings(q)?.let { snackbar?.show("${settings.money(it)} moved to savings") } }
+                    }, Modifier.padding(top = 8.dp), style = PillStyle.TONAL)
                 }
             }
 
@@ -148,9 +169,60 @@ fun GrowthScreen(app: HosApplication, onBack: () -> Unit) {
     editQuit?.let { q -> QuitDialog(app, q, settings) { editQuit = null } }
     slip?.let { q ->
         ConfirmDialog("Start again?", "It happens. ${q.name}: your ${QuitMath.duration(QuitMath.cleanMillis(q, now))} run is saved as your best if it was the longest.", "Start again",
-            { app.applicationScope.launch { dao.upsertQuit(QuitMath.relapse(q, System.currentTimeMillis())) } }, { slip = null })
+            {
+                app.applicationScope.launch { app.habits.slip(q) }
+                snackbar?.show("Count started again", "Undo") { app.applicationScope.launch { app.habits.undoSlip(q.id) } }
+            }, { slip = null })
     }
+    craving?.let { q -> CravingDialog(app, q) { craving = null } }
     editChallenge?.let { ch -> ChallengeDialog(app, ch, stats.map { it.habit }) { editChallenge = null } }
+}
+
+private val feelings = listOf("Bored", "Stressed", "Tired", "Lonely", "Anxious", "Angry", "Happy", "Social")
+private const val BREATH_SECONDS = 120
+
+/** In the moment of a craving: a 2-minute breathing timer, the person's own reason, and an optional urge log. */
+@Composable
+private fun CravingDialog(app: HosApplication, q: Quit, onDismiss: () -> Unit) {
+    val c = HosTheme.colors
+    var left by remember { androidx.compose.runtime.mutableIntStateOf(BREATH_SECONDS) }
+    var intensity by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var feeling by remember { mutableStateOf("") }
+    var place by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { while (left > 0) { delay(1000); left-- } }
+    val elapsed = BREATH_SECONDS - left
+    // 4 s in, 6 s out: a slow exhale calms the urge.
+    val inhaling = left > 0 && elapsed % 10 < 4
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (left == 0) 0.7f else if (inhaling) 1f else 0.55f,
+        androidx.compose.animation.core.tween(if (inhaling) 4000 else 6000), label = "breath")
+    AlertDialog(
+        onDismissRequest = onDismiss, shape = DialogShape, containerColor = c.card,
+        title = { Text("Ride it out", color = c.text) },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                androidx.compose.foundation.layout.Box(Modifier.padding(8.dp).size(120.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.foundation.layout.Box(Modifier.size(120.dp * scale).clip(androidx.compose.foundation.shape.CircleShape).background(c.sageSoft))
+                    Text(if (left == 0) "Done" else if (inhaling) "Breathe in" else "Breathe out", color = c.text, fontSize = 15.sp)
+                }
+                Text(if (left == 0) "Two minutes. The urge usually fades by now." else "%d:%02d".format(left / 60, left % 60), fontSize = 13.sp, color = c.dim)
+                if (q.reason.isNotBlank()) Text("\u201C${q.reason}\u201D", fontSize = 15.sp, color = c.text, fontWeight = FontWeight.SemiBold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(vertical = 10.dp))
+                Text("Log this urge (optional)", fontSize = 13.sp, color = c.dim, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { (1..5).forEach { n -> HosChip("$n", intensity == n, { intensity = n }) } }
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                    feelings.forEach { f -> HosChip(f, feeling == f, { feeling = if (feeling == f) "" else f }) }
+                }
+                HosTextField(place, { place = it.take(40) }, "Where, e.g. home, work")
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = intensity > 0, onClick = {
+                app.applicationScope.launch { app.habits.logUrge(q.id, intensity, feeling, place) }
+                onDismiss()
+            }) { Text("Log urge", color = c.sage) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = c.dim) } },
+    )
 }
 
 private fun trim(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else "%.1f".format(v)
@@ -161,6 +233,8 @@ private fun QuitDialog(app: HosApplication, initial: Quit, settings: AppSettings
     var name by remember { mutableStateOf(initial.name) }
     var cost by remember { mutableStateOf(if (initial.costPerDayMinor > 0) Money.toInput(initial.costPerDayMinor) else "") }
     var since by remember { mutableLongStateOf(initial.startMillis) }
+    var reason by remember { mutableStateOf(initial.reason) }
+    var confirmUndo by remember { mutableStateOf(false) }
     var pick by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val isNew = initial.id == 0L
@@ -170,15 +244,17 @@ private fun QuitDialog(app: HosApplication, initial: Quit, settings: AppSettings
         text = {
             Column {
                 HosTextField(name, { name = it }, "What, e.g. Smoking")
+                HosTextField(reason, { reason = it.take(200) }, "Why you're quitting (shown when a craving hits)")
                 HosTextField(cost, { cost = it.filter { ch -> ch.isDigit() || ch == '.' } }, "It cost per day (optional, ${settings.currencySymbol})", keyboardType = KeyboardType.Decimal)
                 ValueRow("Clean since", Dates.relativeDay(Dates.dayOf(since)) + " · " + Dates.time(Dates.minuteOfDay(since)), { pick = true }, HosIcons.Calendar)
+                if (initial.relapses > 0) TextButton(onClick = { confirmUndo = true }) { Text("Undo last slip", color = c.sage) }
             }
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = {
-                val q = initial.copy(name = name.trim(), startMillis = since.coerceAtMost(System.currentTimeMillis()),
+                val q = initial.copy(name = name.trim(), reason = reason.trim(), startMillis = since.coerceAtMost(System.currentTimeMillis()),
                     costPerDayMinor = cost.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0)
-                app.applicationScope.launch { app.database.habitDao().upsertQuit(q) }
+                app.applicationScope.launch { app.habits.saveQuit(q) }
                 onDismiss()
             }) { Text("Save", color = c.sage) }
         },
@@ -191,8 +267,11 @@ private fun QuitDialog(app: HosApplication, initial: Quit, settings: AppSettings
     )
     if (pick) DayPickerDialog(Dates.dayOf(since), { d -> since = Dates.millis(d, Dates.minuteOfDay(since)) }, { pick = false })
     if (confirmDelete) ConfirmDialog("Delete tracker?", "Its history goes too.", "Delete", {
-        app.applicationScope.launch { app.database.habitDao().deleteQuit(initial) }; onDismiss()
+        app.applicationScope.launch { app.habits.deleteQuit(initial) }; onDismiss()
     }, { confirmDelete = false })
+    if (confirmUndo) ConfirmDialog("Undo last slip?", "For a slip logged by mistake: the clean run goes back to what it was before.", "Undo slip", {
+        app.applicationScope.launch { app.habits.undoSlip(initial.id) }; onDismiss()
+    }, { confirmUndo = false })
 }
 
 @Composable

@@ -291,7 +291,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
     }
 }
 
-private val timeOfDayLabels = listOf("Any time", "Morning", "Afternoon", "Evening")
+private val timeOfDayLabels = listOf("Any time", "Morning", "Afternoon", "Evening", "Night")
 private val prayerOffsets = listOf(-30, -15, -10, 0, 10, 15, 20, 30, 45, 60)
 
 /** " · 15 min after", " · 10 min before" or "" for the prayer time itself. */

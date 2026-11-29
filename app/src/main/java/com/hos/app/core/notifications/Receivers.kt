@@ -103,6 +103,14 @@ class ReminderReceiver : BroadcastReceiver() {
                         dao.upsertDayNote((dao.dayNote(today) ?: com.hos.app.core.database.DayNote(today)).copy(mood = id.toInt().coerceIn(1, 5)))
                         Reminders.cancelNotification(context, Reminders.CHECKIN_CODE)
                     }
+                    Reminders.ACTION_QUIT_MILESTONE -> {
+                        val q = app.database.habitDao().quit(id) ?: return@launch
+                        com.hos.app.core.habits.QuitMath.reachedMilestone(q, System.currentTimeMillis())?.let { days ->
+                            Reminders.showSimple(context, Reminders.CH_QUIT, Reminders.quitCode(id), "${com.hos.app.core.habits.QuitMath.milestoneLabel(days)} free of ${q.name}",
+                                q.reason.ifBlank { "Keep going. Every day counts." }, com.hos.app.Routes.GROWTH)
+                        }
+                        Reminders.scheduleQuit(context, q)
+                    }
                     Reminders.ACTION_TASK_DONE -> {
                         app.database.taskDao().task(id)?.let { app.tasks.complete(it) }
                         Reminders.cancelNotification(context, Reminders.taskCode(id))

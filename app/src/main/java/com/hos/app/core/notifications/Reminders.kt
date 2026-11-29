@@ -46,6 +46,8 @@ object Reminders {
     const val ACTION_HABIT_NUDGE = "com.hos.app.HABIT_NUDGE"
     const val ACTION_MOOD = "com.hos.app.SET_MOOD"
     const val CH_DAILY = "daily"
+    const val CH_QUIT = "quit"
+    const val ACTION_QUIT_MILESTONE = "com.hos.app.QUIT_MILESTONE"
     const val EXTRA_ID = "id"
 
     private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -61,6 +63,8 @@ object Reminders {
     const val HABIT_NUDGE_CODE = 49
     private const val SNOOZE_MS = 60 * 60_000L
     fun debtCode(id: Long) = (id * 10 + 8).toInt()
+    /** Negative so it can't meet the positive id*10+n codes or the fixed ones above. */
+    fun quitCode(id: Long) = -(id * 10 + 1).toInt()
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -73,6 +77,7 @@ object Reminders {
                 NotificationChannel(CH_BILLS, "Bill reminders", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CH_REVIEW, "Weekly review", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(CH_DAILY, "Daily plan & summary", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(CH_QUIT, "Quit milestones", NotificationManager.IMPORTANCE_DEFAULT),
             ),
         )
     }
@@ -140,6 +145,16 @@ object Reminders {
         if (at == null || t.completedAt != null || at <= System.currentTimeMillis()) { alarm(context).cancel(pi); return }
         alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
+
+    /** Next clean-time milestone (1 day, 1 week, 30 days…) for a quit tracker. */
+    fun scheduleQuit(context: Context, q: com.hos.app.core.database.Quit) {
+        val pi = receiverIntent(context, ACTION_QUIT_MILESTONE, q.id, quitCode(q.id))
+        val at = com.hos.app.core.habits.QuitMath.nextMilestoneAt(q, System.currentTimeMillis())
+        if (at == null) { alarm(context).cancel(pi); return }
+        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+    }
+
+    fun cancelQuit(context: Context, id: Long) = alarm(context).cancel(receiverIntent(context, ACTION_QUIT_MILESTONE, id, quitCode(id)))
 
     fun cancelTask(context: Context, id: Long) {
         alarm(context).cancel(receiverIntent(context, ACTION_TASK, id, taskCode(id)))

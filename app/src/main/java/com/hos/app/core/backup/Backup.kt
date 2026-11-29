@@ -34,8 +34,9 @@ import kotlinx.serialization.json.Json
 
 // 2: wallet kind/savings goal, debts, task focus minutes. 3: favourites, splits, habit rewards, rollover.
 // 4: daily check-ins, habit stacking. 5: routines, partial debt repayments. 6: quit trackers, challenges, task/habit extras.
+// 7: quit urge/slip log, quit reason and moved savings.
 // Older files decode with defaults.
-const val BACKUP_VERSION = 6
+const val BACKUP_VERSION = 7
 
 @Serializable
 data class BackupFile(
@@ -57,6 +58,7 @@ data class BackupFile(
     val dayNotes: List<DayNote> = emptyList(),
     val routines: List<Routine> = emptyList(),
     val quits: List<com.hos.app.core.database.Quit> = emptyList(),
+    val quitEvents: List<com.hos.app.core.database.QuitEvent> = emptyList(),
     val challenges: List<com.hos.app.core.database.Challenge> = emptyList(),
 )
 
@@ -83,7 +85,7 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
             wallets = dao.wallets(), categories = dao.categories(), txns = dao.txns(),
             recurring = dao.recurring(), budgets = dao.budgets(), goals = dao.goals(),
             habits = dao.habits(), entries = dao.entries(), lists = dao.lists(), tasks = dao.tasks(), debts = dao.debts(),
-            favorites = dao.favorites(), dayNotes = dao.dayNotes(), routines = dao.routines(), quits = dao.quits(), challenges = dao.challenges(),
+            favorites = dao.favorites(), dayNotes = dao.dayNotes(), routines = dao.routines(), quits = dao.quits(), quitEvents = dao.quitEvents(), challenges = dao.challenges(),
         )
     }
 
@@ -103,6 +105,13 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         val bytes = encode(snapshot()).toByteArray().let { if (password == null) it else BackupCrypto.encrypt(it, password) }
         context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
             ?: error("Could not open file")
+    }
+
+    /** The current data as a backup file's bytes (encrypted with [password] if given), or null when there is nothing to keep. */
+    suspend fun currentBytes(password: CharArray?): ByteArray? {
+        val b = snapshot()
+        if (!b.hasData()) return null // never let an empty app overwrite a real backup
+        return encode(b).toByteArray().let { if (password != null) BackupCrypto.encrypt(it, password) else it }
     }
 
     fun readBytes(uri: Uri): ByteArray =
@@ -133,6 +142,7 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         dao.insertDayNotes(b.dayNotes)
         dao.insertRoutines(b.routines)
         dao.insertQuits(b.quits)
+        dao.insertQuitEvents(b.quitEvents)
         dao.insertChallenges(b.challenges)
     }
 

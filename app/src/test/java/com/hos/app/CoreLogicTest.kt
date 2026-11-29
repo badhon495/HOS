@@ -163,6 +163,26 @@ class CoreLogicTest {
         assertEquals(1 shl 4, g.reminderDays) // today is a Friday
     }
 
+    @Test fun quitMilestonesYearTotalAndUrges() {
+        val day = 86_400_000L
+        val now = com.hos.app.core.time.Dates.millis(LocalDate.of(2026, 3, 1).toEpochDay(), 12 * 60)
+        val q = com.hos.app.core.database.Quit(id = 1, name = "Smoking", startMillis = now - 7 * day - 1000)
+        assertEquals(7, com.hos.app.core.habits.QuitMath.reachedMilestone(q, now))
+        assertEquals(q.startMillis + 14 * day, com.hos.app.core.habits.QuitMath.nextMilestoneAt(q, now))
+        assertEquals("1 week", com.hos.app.core.habits.QuitMath.milestoneLabel(7))
+        assertNull(com.hos.app.core.habits.QuitMath.reachedMilestone(q, now + 2 * day)) // stale, between milestones
+        // Tracking since 1 Feb, one slip on 20 Feb: 28 days in Feb, minus the slip day.
+        val began = com.hos.app.core.time.Dates.millis(LocalDate.of(2026, 2, 1).toEpochDay(), 8 * 60)
+        val slipAt = com.hos.app.core.time.Dates.millis(LocalDate.of(2026, 2, 20).toEpochDay(), 22 * 60)
+        val slips = listOf(com.hos.app.core.database.QuitEvent(quitId = 1, atMillis = slipAt, kind = com.hos.app.core.database.QuitEventKind.SLIP, prevStartMillis = began))
+        assertEquals(27, com.hos.app.core.habits.QuitMath.cleanDaysThisYear(q.copy(startMillis = slipAt), slips, now))
+        val urges = (0 until 5).map { com.hos.app.core.database.QuitEvent(quitId = 1, atMillis = now - (20 - it) * day + 11 * 3_600_000L, intensity = 3, feeling = "Bored") }
+        assertTrue(com.hos.app.core.habits.QuitMath.urgeSummary(urges, now)!!.contains("when bored"))
+        assertNull(com.hos.app.core.habits.QuitMath.urgeSummary(urges.take(4), now))
+        // Slip resets moved savings for the new run.
+        assertEquals(0, com.hos.app.core.habits.QuitMath.relapse(q.copy(movedMinor = 500), now).movedMinor)
+    }
+
     @Test fun timesPerDayCounter() {
         val h = Habit(id = 1, goalId = 1, name = "water", kind = HabitKind.NUMERICAL, targetValue = 3.0, unit = HabitMath.COUNTER_UNIT)
         assertTrue(HabitMath.isCounter(h))
@@ -430,6 +450,18 @@ class CoreLogicTest {
         assertTrue(found.contains(com.hos.app.core.insights.Pattern.MoodSpend(100, 300)))
         val few = com.hos.app.core.insights.Patterns.find(days.take(6), spend, listOf("Gym" to { d: Long -> d in gymDays }), emptyMap())
         assertTrue(few.isEmpty()) // 6 done, 0 missed days: not enough
+    }
+
+    @Test fun moodInsightsIncludeTasksAndReadWell() {
+        val days = (1L..20L).toList()
+        val moods = days.associateWith { if (it <= 10) 4 else 2 }
+        val tasks = (1L..10L).associateWith { 2 }
+        val found = com.hos.app.core.insights.Patterns.find(days, emptyMap(), emptyList(), moods, tasksDone = tasks)
+        assertTrue(found.contains(com.hos.app.core.insights.Pattern.TasksMood(4.0, 2.0)))
+        // Without task data the task pattern is never claimed.
+        assertFalse(com.hos.app.core.insights.Patterns.find(days, emptyMap(), emptyList(), moods).any { it is com.hos.app.core.insights.Pattern.TasksMood })
+        assertEquals("Your mood is higher on days you walk (4.2 vs 3.1).", com.hos.app.feature.checkin.moodLine("you walk", 4.2, 3.1))
+        assertEquals("You spend 40% more on bad-mood days (700 vs 500 a day).", com.hos.app.feature.checkin.spendLine(500, 700) { it.toString() })
     }
 
     // ---- Goal timeline / plan suggestions / home layout ----

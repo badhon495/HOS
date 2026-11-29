@@ -64,6 +64,23 @@ Plain text, no lists, no markdown, no greetings. Be encouraging but honest; neve
         return call(key, model, system, summary.take(3000)).trim().take(1200)
     }
 
+    /** Suggested order for today's tasks: indexes into [titles]. Only the titles are sent. */
+    suspend fun order(key: CharArray, model: String, titles: List<String>): List<Int> {
+        val system = """
+Order the user's tasks for today: urgent and important first, quick wins early when they unblock others, heavy work while energy is high.
+Reply with the task numbers only, comma separated, best first. No other text.
+""".trim()
+        val list = titles.take(40).mapIndexed { i, t -> "${i + 1}. ${t.take(120)}" }.joinToString("\n")
+        return parseOrder(call(key, model, system, list), titles.size.coerceAtMost(40))
+    }
+
+    /** Numbers in the reply (1-based) to distinct 0-based indexes; anything left out keeps its place at the end. */
+    internal fun parseOrder(reply: String, count: Int): List<Int> {
+        val picked = Regex("\\d+").findAll(reply).map { it.value.toInt() - 1 }.filter { it in 0 until count }.distinct().toList()
+        if (picked.isEmpty()) throw GeminiException("Gemini sent back no order")
+        return picked + (0 until count).filterNot { it in picked }
+    }
+
     /** A tiny request to check the key and model work. */
     suspend fun test(key: CharArray, model: String) {
         call(key, model, "Reply with the single word OK.", "ping")

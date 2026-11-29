@@ -172,7 +172,7 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                 Text("Nothing left for this ${timeOfDayNames[partNow].lowercase()}.", fontSize = 14.sp, color = c.dim, modifier = Modifier.padding(16.dp))
             }
             val grouped = !nowOnly && s.habits.any { it.habit.timeOfDay != com.hos.app.core.database.TimeOfDay.ANY }
-            val groups = if (grouped) listOf(1, 2, 3, 0).map { part -> part to shown.filter { it.habit.timeOfDay == part } }.filter { it.second.isNotEmpty() } else listOf(-1 to shown)
+            val groups = if (grouped) listOf(1, 2, 3, 4, 0).map { part -> part to shown.filter { it.habit.timeOfDay == part } }.filter { it.second.isNotEmpty() } else listOf(-1 to shown)
             groups.forEach { (part, list) ->
             if (part >= 0) item(key = "part$part") {
                 Text(if (part == 0) "Any time" else timeOfDayNames[part], fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.dim,
@@ -222,9 +222,9 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
     }
 }
 
-private val timeOfDayNames = listOf("Any time", "Morning", "Afternoon", "Evening")
+private val timeOfDayNames = listOf("Any time", "Morning", "Afternoon", "Evening", "Night")
 
-/** Morning until noon, afternoon until 5 pm, evening after. */
+/** Night 9 pm to 5 am, morning until noon, afternoon until 5 pm, evening until 9 pm. */
 private fun currentPartOfDay(): Int = java.time.LocalTime.now().hour.let { h ->
-    when { h < 12 -> com.hos.app.core.database.TimeOfDay.MORNING; h < 17 -> com.hos.app.core.database.TimeOfDay.AFTERNOON; else -> com.hos.app.core.database.TimeOfDay.EVENING }
+    when { h < 5 || h >= 21 -> com.hos.app.core.database.TimeOfDay.NIGHT; h < 12 -> com.hos.app.core.database.TimeOfDay.MORNING; h < 17 -> com.hos.app.core.database.TimeOfDay.AFTERNOON; else -> com.hos.app.core.database.TimeOfDay.EVENING }
 }

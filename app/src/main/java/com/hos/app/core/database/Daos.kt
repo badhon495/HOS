@@ -172,6 +172,11 @@ interface HabitDao {
     @Query("SELECT * FROM quit ORDER BY createdAt") fun observeQuits(): Flow<List<Quit>>
     @Upsert suspend fun upsertQuit(q: Quit): Long
     @Delete suspend fun deleteQuit(q: Quit)
+    @Query("SELECT * FROM quit WHERE id = :id") suspend fun quit(id: Long): Quit?
+    @Query("SELECT * FROM quit_event ORDER BY atMillis DESC") fun observeQuitEvents(): Flow<List<QuitEvent>>
+    @Query("SELECT * FROM quit_event WHERE quitId = :quitId AND kind = 1 ORDER BY atMillis DESC LIMIT 1") suspend fun lastSlip(quitId: Long): QuitEvent?
+    @Upsert suspend fun upsertQuitEvent(e: QuitEvent): Long
+    @Delete suspend fun deleteQuitEvent(e: QuitEvent)
     @Query("SELECT * FROM challenge ORDER BY completedAt IS NOT NULL, endDay") fun observeChallenges(): Flow<List<Challenge>>
     @Upsert suspend fun upsertChallenge(c: Challenge): Long
     @Delete suspend fun deleteChallenge(c: Challenge)
@@ -196,7 +201,7 @@ interface HabitDao {
 }
 
 private const val TASK_ROW_SELECT = """
-    SELECT t.*, h.name AS habitName, l.name AS listName,
+    SELECT t.*, h.name AS habitName, h.goalId AS goalId, l.name AS listName,
       (SELECT COUNT(*) FROM task s WHERE s.parentId = t.id) AS subtaskCount,
       (SELECT COUNT(*) FROM task s WHERE s.parentId = t.id AND s.completedAt IS NOT NULL) AS subtaskDone,
       (SELECT b.title FROM task b WHERE b.id = t.blockedById AND b.completedAt IS NULL) AS blockedBy
@@ -217,6 +222,7 @@ interface TaskDao {
     @Query("SELECT COUNT(*) FROM task WHERE parentId IS NULL AND completedAt IS NULL AND someday = 1") suspend fun somedayCount(): Int
 
     /** Finished tasks with both an estimate and timed focus, newest first, for estimate accuracy. */
+    @Query("SELECT completedAt FROM task WHERE parentId IS NULL AND completedAt >= :from AND completedAt < :to") suspend fun completedTimes(from: Long, to: Long): List<Long>
     @Query("SELECT * FROM task WHERE completedAt IS NOT NULL AND estimateMinutes > 0 AND spentMinutes > 0 ORDER BY completedAt DESC LIMIT 30")
     suspend fun estimateSamples(): List<Task>
     @Query("SELECT * FROM task WHERE parentId IS NULL AND completedAt IS NULL AND someday = 0 AND dueEpochDay < :today AND (startEpochDay IS NULL OR startEpochDay <= :today) ORDER BY dueEpochDay")
@@ -283,6 +289,8 @@ interface BackupDao {
     @Query("SELECT * FROM quit") suspend fun quits(): List<Quit>
     @Insert suspend fun insertQuits(x: List<Quit>)
     @Query("DELETE FROM quit") suspend fun clearQuits()
+    @Query("SELECT * FROM quit_event") suspend fun quitEvents(): List<QuitEvent>
+    @Insert suspend fun insertQuitEvents(x: List<QuitEvent>)
     @Query("SELECT * FROM challenge") suspend fun challenges(): List<Challenge>
     @Insert suspend fun insertChallenges(x: List<Challenge>)
     @Query("DELETE FROM challenge") suspend fun clearChallenges()

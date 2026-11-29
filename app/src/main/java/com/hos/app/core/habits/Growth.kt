@@ -4,6 +4,8 @@ import com.hos.app.core.database.Challenge
 import com.hos.app.core.database.ChallengeKind
 import com.hos.app.core.database.HabitEntry
 import com.hos.app.core.database.Quit
+import com.hos.app.core.database.QuitEvent
+import com.hos.app.core.time.Dates
 import kotlin.math.max
 
 object QuitMath {
@@ -16,7 +18,48 @@ object QuitMath {
     fun saved(q: Quit, now: Long) = cleanDays(q, now) * q.costPerDayMinor
 
     /** A slip: the run so far may become the best, and the count starts again now. */
-    fun relapse(q: Quit, now: Long) = q.copy(startMillis = now, bestMillis = best(q, now), relapses = q.relapses + 1)
+    fun relapse(q: Quit, now: Long) = q.copy(startMillis = now, bestMillis = best(q, now), relapses = q.relapses + 1, movedMinor = 0)
+
+    /** Saved in this run and not yet moved into a savings wallet. */
+    fun unmoved(q: Quit, now: Long) = (saved(q, now) - q.movedMinor).coerceAtLeast(0)
+
+    /** Days celebrated with a notification. */
+    val MILESTONES = listOf(1, 3, 7, 14, 30, 60, 90, 180, 365)
+
+    fun nextMilestoneAt(q: Quit, now: Long): Long? = MILESTONES.map { q.startMillis + it * DAY_MS }.firstOrNull { it > now }
+
+    /** The milestone (in days) reached within the last day, if any; older ones are stale (the alarm came late or the run reset). */
+    fun reachedMilestone(q: Quit, now: Long): Int? =
+        MILESTONES.lastOrNull { q.startMillis + it * DAY_MS <= now }?.takeIf { now - (q.startMillis + it * DAY_MS) < DAY_MS }
+
+    fun milestoneLabel(days: Int) = when {
+        days == 1 -> "1 day"
+        days == 365 -> "1 year"
+        days % 7 == 0 && days < 30 -> "${days / 7} week${if (days == 7) "" else "s"}"
+        else -> "$days days"
+    }
+
+    /**
+     * Clean days this calendar year: days since tracking began (or Jan 1) with no slip on them, so one slip costs
+     * a day, not the whole count. [slips] are this tracker's slip events.
+     */
+    fun cleanDaysThisYear(q: Quit, slips: List<QuitEvent>, now: Long): Long {
+        val today = Dates.dayOf(now)
+        val yearStart = java.time.LocalDate.ofEpochDay(today).withDayOfYear(1).toEpochDay()
+        val began = Dates.dayOf(minOf(q.startMillis, slips.minOfOrNull { it.prevStartMillis } ?: q.startMillis))
+        val slipDays = slips.map { Dates.dayOf(it.atMillis) }.toSet()
+        return (maxOf(began, yearStart) until today).count { it !in slipDays }.toLong()
+    }
+
+    /** "Your urges happen most around 11 PM, when bored, at home." after two weeks and five urges; null before that. */
+    fun urgeSummary(urges: List<QuitEvent>, now: Long): String? {
+        if (urges.size < 5 || now - urges.minOf { it.atMillis } < 14 * DAY_MS) return null
+        fun <T> mode(xs: List<T>) = xs.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+        val hour = mode(urges.map { Dates.minuteOfDay(it.atMillis) / 60 })!!
+        val feeling = mode(urges.map { it.feeling.trim().lowercase() }.filter { it.isNotEmpty() })
+        val place = mode(urges.map { it.place.trim().lowercase() }.filter { it.isNotEmpty() })
+        return "Your urges happen most around ${Dates.time(hour * 60)}" + (feeling?.let { ", when $it" } ?: "") + (place?.let { ", at $it" } ?: "") + "."
+    }
 
     /** "12 days 4 h", "3 h 20 min", "5 min". */
     fun duration(ms: Long): String {

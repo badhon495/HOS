@@ -80,6 +80,11 @@ data class AppSettings(
     val geminiModel: String = "",
     val backupTreeUri: String = "",
     val backupPasswordSealed: String = "",
+    /** Google Drive backup: signed-in account ("" = off), cached file id, daily upload on/off, last success. */
+    val driveAccount: String = "",
+    val driveFileId: String = "",
+    val driveAuto: Boolean = true,
+    val lastDriveBackupAt: Long = 0L,
     val homeOrder: String = "",
     val homeHidden: String = "",
     /** Features switched off (comma separated [Feature] keys). */
@@ -153,6 +158,10 @@ object Keys {
     val geminiKeySealed = stringPreferencesKey("gemini_key_sealed")
     val geminiModel = stringPreferencesKey("gemini_model")
     val backupPasswordSealed = stringPreferencesKey("backup_password_sealed")
+    val driveAccount = stringPreferencesKey("drive_account")
+    val driveFileId = stringPreferencesKey("drive_file_id")
+    val driveAuto = booleanPreferencesKey("drive_auto")
+    val lastDriveBackupAt = longPreferencesKey("last_drive_backup_at")
     val checkinReminder = booleanPreferencesKey("checkin_reminder")
     val checkinMinute = intPreferencesKey("checkin_minute")
     val homeHidden = stringPreferencesKey("home_hidden")
@@ -215,6 +224,10 @@ class PrefsRepository(private val context: Context) {
             geminiKeySealed = p[Keys.geminiKeySealed] ?: d.geminiKeySealed,
             geminiModel = p[Keys.geminiModel] ?: d.geminiModel,
             backupPasswordSealed = p[Keys.backupPasswordSealed] ?: d.backupPasswordSealed,
+            driveAccount = p[Keys.driveAccount] ?: d.driveAccount,
+            driveFileId = p[Keys.driveFileId] ?: d.driveFileId,
+            driveAuto = p[Keys.driveAuto] ?: d.driveAuto,
+            lastDriveBackupAt = p[Keys.lastDriveBackupAt] ?: d.lastDriveBackupAt,
             checkinReminder = p[Keys.checkinReminder] ?: d.checkinReminder,
             checkinMinute = p[Keys.checkinMinute] ?: d.checkinMinute,
             homeHidden = p[Keys.homeHidden] ?: d.homeHidden,

@@ -91,7 +91,11 @@ enum class TaskView(val label: String) {
 data class ProjectInfo(val done: Int, val total: Int, val deadline: Long?, val next: TaskRow?)
 
 /** A view is either a smart view or a user list. */
-data class TaskFilter(val view: TaskView? = TaskView.TODAY, val listId: Long? = null, val query: String = "")
+data class TaskFilter(
+    val view: TaskView? = TaskView.TODAY, val listId: Long? = null, val query: String = "",
+    /** At most one narrowing filter at a time: priority, tag or life goal. */
+    val priority: Int? = null, val tag: String? = null, val goalId: Long? = null,
+)
 
 @Immutable
 data class TasksUiState(
@@ -99,6 +103,7 @@ data class TasksUiState(
     val filter: TaskFilter = TaskFilter(),
     val sections: List<Pair<String, List<TaskRow>>> = emptyList(),
     val lists: List<TaskList> = emptyList(),
+    val tags: List<String> = emptyList(),
     val todayCount: Int = 0,
     /** Open tasks due before today (for the roll-over card). */
     val overdue: List<TaskRow> = emptyList(),
@@ -114,8 +119,11 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
 
     val state = combine(filter, dao.observeOpen(), dao.observeCompleted(), dao.observeLists(), dao.observeSomeday()) { f, open, done, lists, someday ->
         val q = f.query.trim().lowercase()
-        fun match(r: TaskRow) = q.isEmpty() || r.task.title.lowercase().contains(q) || r.task.notes.lowercase().contains(q) ||
+        fun matchText(r: TaskRow) = q.isEmpty() || r.task.title.lowercase().contains(q) || r.task.notes.lowercase().contains(q) ||
             r.task.tags.lowercase().contains(q) || (r.habitName?.lowercase()?.contains(q) == true)
+        fun narrow(r: TaskRow) = (f.priority == null || r.task.priority == f.priority) &&
+            (f.tag == null || f.tag in r.task.tags.split(',').map { it.trim() }) && (f.goalId == null || r.goalId == f.goalId)
+        fun match(r: TaskRow) = narrow(r) && matchText(r)
         val all = open.filter(::match)
         fun waiting(r: TaskRow) = (r.task.startEpochDay ?: today) > today
         // Not-started tasks only show in Upcoming and All.
@@ -152,7 +160,8 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
             ProjectInfo(doneHere, doneHere + open.count { it.task.listId == id }, lists.firstOrNull { it.id == id }?.deadlineEpochDay, next)
         }
         val active = open.filterNot(::waiting)
-        TasksUiState(true, f, sections, lists, active.count { (it.task.dueEpochDay ?: Long.MAX_VALUE) <= today },
+        val tags = open.flatMap { it.task.tags.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+        TasksUiState(true, f, sections, lists, tags, active.count { (it.task.dueEpochDay ?: Long.MAX_VALUE) <= today },
             active.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today }, project)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TasksUiState())
 
@@ -227,10 +236,22 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
     var reviewing by remember { mutableStateOf<List<Task>>(emptyList()) }
     var deadlineFor by remember { mutableStateOf<Long?>(null) }
     var pickDeadline by remember { mutableStateOf<Long?>(null) }
+    var filtering by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<TaskRow?>(null) }
+    var deleting by remember { mutableStateOf<Task?>(null) }
+    var planAsk by remember { mutableStateOf(false) }
+    var planBusy by remember { mutableStateOf(false) }
+    var planOrder by remember { mutableStateOf<List<TaskRow>>(emptyList()) }
+    val goals by app.database.habitDao().observeGoals().collectAsStateWithLifecycle(emptyList())
+    val settings by app.prefs.settings.collectAsStateWithLifecycle(com.hos.app.core.datastore.AppSettings())
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val todayRows = s.sections.flatMap { it.second }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ScreenHeader("Tasks", subtitle = "${s.todayCount} for today") {
-            val settings by app.prefs.settings.collectAsStateWithLifecycle(com.hos.app.core.datastore.AppSettings())
+            if (settings.geminiOn && settings.geminiKeySealed.isNotEmpty() && s.filter.view == TaskView.TODAY && s.filter.listId == null && todayRows.size > 1)
+                IconAction(HosIcons.Star, "Plan my day with Gemini") { if (!planBusy) planAsk = true }
+            IconAction(HosIcons.Tag, "Filter") { filtering = true }
             if (settings.on(com.hos.app.core.datastore.Feature.ROUTINES)) IconAction(HosIcons.Repeat, "Routines") { nav.navigate(Routes.ROUTINES) }
             IconAction(HosIcons.Search, "Search") { searching = !searching; if (!searching) vm.filter.value = vm.filter.value.copy(query = "") }
             IconAction(HosIcons.Plus, "New task") { nav.navigate(Routes.taskEdit()) }
@@ -245,6 +266,12 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
             items(s.lists, key = { "l${it.id}" }) { l ->
                 HosChip(l.name, s.filter.listId == l.id, { vm.filter.value = vm.filter.value.copy(view = null, listId = l.id) })
             }
+        }
+        val f = s.filter
+        val filterLabel = f.priority?.let { "Priority $it" } ?: f.tag?.let { "#$it" } ?: f.goalId?.let { id -> goals.firstOrNull { it.id == id }?.title }
+        if (filterLabel != null) Row(Modifier.padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HosChip("Only $filterLabel", true, { filtering = true })
+            HosChip("Clear filter", false, { vm.filter.value = f.copy(priority = null, tag = null, goalId = null) })
         }
         val fieldColors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = c.sage, unfocusedBorderColor = c.line, focusedTextColor = c.text, unfocusedTextColor = c.text,
@@ -315,12 +342,84 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
                         onToggle = { vm.toggle(row) { msg, undo -> snackbar?.show(msg, "Undo", undo) } },
                         onReschedule = { rescheduleFor = row.task },
                         onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) },
+                        onMore = { menuFor = row },
                     )
                 }
             }
         }
     }
 
+    menuFor?.let { row ->
+        val t = row.task
+        val done = t.completedAt != null
+        val options = if (done) listOf("Mark not done", "Edit", "Delete") else listOf("Complete", "Reschedule…", "Move to someday", "Edit", "Delete")
+        ChoiceDialog(t.title, options, -1, { i ->
+            when (options[i]) {
+                "Complete", "Mark not done" -> vm.toggle(row) { msg, undo -> snackbar?.show(msg, "Undo", undo) }
+                "Reschedule…" -> rescheduleFor = t
+                "Move to someday" -> vm.toSomeday(t)
+                "Edit" -> nav.navigate(Routes.taskEdit(t.id))
+                "Delete" -> deleting = t
+            }
+        }, { menuFor = null })
+    }
+    deleting?.let { t ->
+        com.hos.app.ui.ConfirmDialog("Delete task?", "\"${t.title}\" and its subtasks are deleted.", "Delete",
+            { app.applicationScope.launch { app.tasks.delete(t) } }, { deleting = null })
+    }
+    if (filtering) {
+        val f = s.filter
+        val options = listOf("All tasks") + (1..3).map { "Priority $it" } + s.tags.map { "#$it" } + goals.filter { !it.isArchived }.map { "Goal: ${it.title}" }
+        val activeGoals = goals.filter { !it.isArchived }
+        val selected = when {
+            f.priority != null -> f.priority
+            f.tag != null -> 4 + s.tags.indexOf(f.tag)
+            f.goalId != null -> 4 + s.tags.size + activeGoals.indexOfFirst { it.id == f.goalId }
+            else -> 0
+        }
+        ChoiceDialog("Show only", options, selected, { i ->
+            val clear = f.copy(priority = null, tag = null, goalId = null)
+            vm.filter.value = when {
+                i == 0 -> clear
+                i <= 3 -> clear.copy(priority = i)
+                i < 4 + s.tags.size -> clear.copy(tag = s.tags[i - 4])
+                else -> clear.copy(goalId = activeGoals[i - 4 - s.tags.size].id)
+            }
+        }, { filtering = false })
+    }
+    if (planAsk) com.hos.app.ui.ConfirmDialog("Plan my day with Gemini?",
+        "Sends the titles of ${todayRows.size} tasks to Gemini (no notes, dates or money) and suggests an order. The first three can become today's plan.", "Ask Gemini", {
+            planBusy = true
+            scope.launch {
+                val key = com.hos.app.core.backup.KeystoreBox.open(settings.geminiKeySealed)
+                if (key == null) snackbar?.show("Gemini key couldn't be read — enter it again in Settings")
+                else {
+                    runCatching { com.hos.app.core.ai.Gemini.order(key, settings.geminiModel, todayRows.map { it.task.title }) }
+                        .onSuccess { order -> planOrder = order.map { todayRows[it] } }
+                        .onFailure { snackbar?.show(it.message ?: "Gemini didn't answer") }
+                    key.fill(' ')
+                }
+                planBusy = false
+            }
+        }, { planAsk = false })
+    if (planOrder.isNotEmpty()) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { planOrder = emptyList() },
+        containerColor = c.card,
+        title = { Text("Suggested order", color = c.text) },
+        text = {
+            Column {
+                planOrder.forEachIndexed { i, r -> Text("${i + 1}. ${r.task.title}", fontSize = 14.sp, color = if (i < 3) c.text else c.dim, modifier = Modifier.padding(vertical = 2.dp)) }
+            }
+        },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+            val habits = if (settings.planDay == vm.today) com.hos.app.core.money.BudgetMath.ids(settings.planHabits).toList() else emptyList()
+            val picks = planOrder.take(3).map { it.task.id }
+            app.applicationScope.launch { app.prefs.savePlan(vm.today, picks, habits) }
+            snackbar?.show("Top 3 saved as today's plan")
+            planOrder = emptyList()
+        }) { Text("Plan the top 3", color = c.sage) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { planOrder = emptyList() }) { Text("Close", color = c.dim) } },
+    )
     rescheduleFor?.let { t ->
         ChoiceDialog(
             "Reschedule", listOf("Today", "Tomorrow", "Next week", "Pick a date…", "No date", "Someday"), -1,
@@ -443,7 +542,7 @@ private fun TaskCalendar(app: HosApplication, vm: TasksViewModel, nav: NavContro
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeTaskRow(row: TaskRow, today: Long, onToggle: () -> Unit, onReschedule: () -> Unit, onOpen: () -> Unit) {
+private fun SwipeTaskRow(row: TaskRow, today: Long, onToggle: () -> Unit, onReschedule: () -> Unit, onOpen: () -> Unit, onMore: (() -> Unit)? = null) {
     val c = HosTheme.colors
     val toggle by rememberUpdatedState(onToggle)
     val reschedule by rememberUpdatedState(onReschedule)
@@ -472,12 +571,12 @@ private fun SwipeTaskRow(row: TaskRow, today: Long, onToggle: () -> Unit, onResc
             }
         },
     ) {
-        TaskRowContent(row, today, onToggle, onOpen)
+        TaskRowContent(row, today, onToggle, onOpen, onMore ?: onReschedule)
     }
 }
 
 @Composable
-fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -> Unit) {
+fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -> Unit, onMore: (() -> Unit)? = null) {
     val c = HosTheme.colors
     val t = row.task
     val done = t.completedAt != null
@@ -510,6 +609,8 @@ fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -
             Spacer(Modifier.width(6.dp))
             Icon(HosIcons.Flag, "Priority ${t.priority}", tint = priorityColor(t.priority), modifier = Modifier.size(16.dp))
         }
+        // Visible twin of the swipe gestures, so nothing depends on remembering them.
+        if (onMore != null) IconAction(HosIcons.More, "Task actions", onMore, tint = c.faint)
     }
 }
 
