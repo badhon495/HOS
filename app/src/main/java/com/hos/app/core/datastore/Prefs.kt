@@ -52,6 +52,10 @@ data class AppSettings(
     val planDay: Long = 0L,
     val planTasks: String = "",
     val planHabits: String = "",
+    val planReminder: Boolean = true,
+    val planReminderMinute: Int = 21 * 60,
+    val morningSummary: Boolean = true,
+    val morningSummaryMinute: Int = 8 * 60,
 )
 
 private val Context.dataStore by preferencesDataStore("settings")
@@ -86,6 +90,10 @@ object Keys {
     val planDay = longPreferencesKey("plan_day")
     val planTasks = stringPreferencesKey("plan_tasks")
     val planHabits = stringPreferencesKey("plan_habits")
+    val planReminder = booleanPreferencesKey("plan_reminder")
+    val planReminderMinute = intPreferencesKey("plan_reminder_minute")
+    val morningSummary = booleanPreferencesKey("morning_summary")
+    val morningSummaryMinute = intPreferencesKey("morning_summary_minute")
 }
 
 class PrefsRepository(private val context: Context) {
@@ -122,6 +130,10 @@ class PrefsRepository(private val context: Context) {
             planDay = p[Keys.planDay] ?: d.planDay,
             planTasks = p[Keys.planTasks] ?: d.planTasks,
             planHabits = p[Keys.planHabits] ?: d.planHabits,
+            planReminder = p[Keys.planReminder] ?: d.planReminder,
+            planReminderMinute = p[Keys.planReminderMinute] ?: d.planReminderMinute,
+            morningSummary = p[Keys.morningSummary] ?: d.morningSummary,
+            morningSummaryMinute = p[Keys.morningSummaryMinute] ?: d.morningSummaryMinute,
         )
     }.distinctUntilChanged()
 

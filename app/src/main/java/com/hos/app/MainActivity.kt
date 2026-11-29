@@ -83,6 +83,7 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_OPEN = "open"
+        const val OPEN_HOME = "home"
         const val OPEN_HABITS = "habits"
         const val OPEN_TASKS = "tasks"
         const val OPEN_BUDGET = "budget"

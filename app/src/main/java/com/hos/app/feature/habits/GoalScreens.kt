@@ -135,6 +135,13 @@ fun GoalDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     val avg = if (hs.isEmpty()) 0.0 else hs.sumOf { it.scoreToday } / hs.size
     val open = tasks.filter { it.task.completedAt == null }
     val savings = wallets.filter { it.wallet.goalId == id && !it.wallet.isArchived }
+    val savingGoal = savings.sumOf { it.wallet.goalMinor ?: 0L }
+    val progress = com.hos.app.core.habits.GoalProgress.of(
+        hs.map { it.scoreToday }, tasks.size - open.size, tasks.size,
+        savings.filter { (it.wallet.goalMinor ?: 0L) > 0 }.sumOf { it.balance }, savingGoal,
+    )
+    // Habit strength a month ago, for the trend line.
+    val monthAgo = if (hs.isEmpty()) null else hs.sumOf { it.scoreAt(today - 30) } / hs.size
 
     LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
         item {
@@ -148,14 +155,34 @@ fun GoalDetailScreen(app: HosApplication, id: Long, nav: NavController) {
         item {
             HosCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ProgressRing(avg.toFloat(), size = 72.dp, color = color, label = "Average habit strength ${(avg * 100).toInt()}%") {
-                        Text("${(avg * 100).toInt()}%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                    ProgressRing(progress.overall.toFloat(), size = 72.dp, color = color, label = "Goal progress ${(progress.overall * 100).toInt()}%") {
+                        Text("${(progress.overall * 100).toInt()}%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                     }
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${hs.count { it.doneToday }}/${hs.count { it.dueToday }} habits done today", fontSize = 14.sp, color = c.text)
                         Text("${tasks.size - open.size} of ${tasks.size} tasks done", fontSize = 14.sp, color = c.text)
                         if (savings.isNotEmpty()) Text("${settings.money(savings.sumOf { it.balance })} saved", fontSize = 14.sp, color = c.text)
+                    }
+                }
+                Column(Modifier.padding(top = 14.dp)) {
+                    listOfNotNull(
+                        progress.habits?.let { "Habit strength" to it },
+                        progress.tasks?.let { "Tasks done" to it },
+                        progress.savings?.let { "Saved toward goal" to it },
+                    ).forEach { (label, v) ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                            Text(label, fontSize = 12.sp, color = c.dim, modifier = Modifier.width(120.dp))
+                            ProgressBar(v.toFloat(), Modifier.weight(1f), color)
+                            Text("${(v * 100).toInt()}%", fontSize = 12.sp, color = c.text, modifier = Modifier.padding(start = 8.dp).width(36.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                        }
+                    }
+                    if (monthAgo != null) {
+                        val diff = ((avg - monthAgo) * 100).toInt()
+                        Text(
+                            when { diff > 0 -> "Habits are $diff% stronger than a month ago"; diff < 0 -> "Habits are ${-diff}% weaker than a month ago"; else -> "Habit strength is steady over the month" },
+                            fontSize = 12.sp, color = if (diff >= 0) c.sage else c.terra, modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
                 }
                 if (g.why.isNotBlank()) Text(g.why, color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))

@@ -169,6 +169,16 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                 SwitchRow("Task reminders", s.taskReminders, { set(Keys.taskReminders, it) })
                 SwitchRow("Budget alerts", s.budgetAlerts, { set(Keys.budgetAlerts, it) })
                 SwitchRow("Bill reminders", s.billReminders, { set(Keys.billReminders, it) }, "The day before a recurring expense")
+                SwitchRow("Morning summary", s.morningSummary, {
+                    set(Keys.morningSummary, it)
+                    Reminders.scheduleDaily(context, Reminders.ACTION_MORNING, Reminders.MORNING_CODE, s.morningSummaryMinute, it)
+                }, "Today's tasks, habits, bills and debts at ${Dates.time(s.morningSummaryMinute)}")
+                if (s.morningSummary) ValueRow("Summary time", Dates.time(s.morningSummaryMinute), { dialog = "morning" })
+                SwitchRow("Plan tomorrow reminder", s.planReminder, {
+                    set(Keys.planReminder, it)
+                    Reminders.scheduleDaily(context, Reminders.ACTION_PLAN, Reminders.PLAN_CODE, s.planReminderMinute, it)
+                }, "Skipped when tomorrow is already planned")
+                if (s.planReminder) ValueRow("Reminder time", Dates.time(s.planReminderMinute), { dialog = "planTime" })
                 SwitchRow("Weekly review", s.weeklyReview, {
                     set(Keys.weeklyReview, it)
                     Reminders.scheduleReview(context, s.firstDayOfWeek, it)
@@ -193,6 +203,12 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
         "theme" -> ChoiceDialog("Theme", listOf("System", "Light", "Dark", "By time of day"), s.themeMode.ordinal, { set(Keys.themeMode, ThemeMode.entries[it].name) }, { dialog = null })
         "light" -> MinutePickerDialog(s.autoLightStart, { set(Keys.autoLightStart, it) }, { dialog = null })
         "dark" -> MinutePickerDialog(s.autoDarkStart, { set(Keys.autoDarkStart, it) }, { dialog = null })
+        "morning" -> MinutePickerDialog(s.morningSummaryMinute, {
+            set(Keys.morningSummaryMinute, it); Reminders.scheduleDaily(context, Reminders.ACTION_MORNING, Reminders.MORNING_CODE, it, true)
+        }, { dialog = null })
+        "planTime" -> MinutePickerDialog(s.planReminderMinute, {
+            set(Keys.planReminderMinute, it); Reminders.scheduleDaily(context, Reminders.ACTION_PLAN, Reminders.PLAN_CODE, it, true)
+        }, { dialog = null })
         "week" -> {
             val days = listOf(6, 7, 1)
             ChoiceDialog("First day of week", days.map { DayOfWeek.of(it).getDisplayName(TextStyle.FULL, Locale.US) }, days.indexOf(s.firstDayOfWeek),

@@ -42,15 +42,34 @@ class MoneyRepository(
 
     /** New debt; with a wallet, the money moves now (lent = out, borrowed = in). */
     suspend fun addDebt(d: Debt, walletId: Long?, at: Long = System.currentTimeMillis()) {
-        dao.upsertDebt(d)
+        val id = dao.upsertDebt(d)
         if (walletId != null) saveTxn(debtTxn(d, walletId, settling = false).copy(epochMillis = at))
+        Reminders.scheduleDebt(context, d.copy(id = if (d.id == 0L) id else d.id))
     }
 
-    /** Marks paid; with a wallet, the repayment is recorded there. */
-    suspend fun settleDebt(d: Debt, walletId: Long?) {
-        dao.upsertDebt(d.copy(settledAt = System.currentTimeMillis()))
-        if (walletId != null) saveTxn(debtTxn(d, walletId, settling = true))
+    suspend fun saveDebt(d: Debt) {
+        dao.upsertDebt(d)
+        Reminders.scheduleDebt(context, d)
     }
+
+    suspend fun deleteDebt(d: Debt) {
+        Reminders.cancelDebt(context, d.id)
+        dao.deleteDebt(d)
+    }
+
+    /** Marks paid; with a wallet, whatever is still owed is recorded there. */
+    suspend fun settleDebt(d: Debt, walletId: Long?) = repayDebt(d, d.remainingMinor, walletId)
+
+    /** Records a (partial) repayment; the debt settles once the full amount is paid. */
+    suspend fun repayDebt(d: Debt, amount: Long, walletId: Long?) {
+        val paid = (d.paidMinor + amount).coerceAtMost(d.amountMinor)
+        val updated = d.copy(paidMinor = paid, settledAt = if (paid >= d.amountMinor) System.currentTimeMillis() else null)
+        dao.upsertDebt(updated)
+        if (walletId != null && amount > 0) saveTxn(debtTxn(d.copy(amountMinor = amount), walletId, settling = true))
+        Reminders.scheduleDebt(context, updated)
+    }
+
+    suspend fun scheduleDebts() = dao.openDebtsWithDue().forEach { Reminders.scheduleDebt(context, it) }
 
     private fun debtTxn(d: Debt, walletId: Long, settling: Boolean): Txn {
         val incoming = d.iOwe != settling // borrowing, or being paid back

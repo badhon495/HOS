@@ -45,9 +45,10 @@ class BackupRoundTripTest {
                 insertGoals(listOf(LifeGoal(id = 1, title = "Health", targetEpochDay = 20_000)))
                 insertHabits(listOf(Habit(id = 1, goalId = 1, name = "Walk", reminderMinute = 480, rewardMinor = 5000, rewardFromWalletId = 1, rewardToWalletId = 2), Habit(id = 2, goalId = 1, name = "Read", afterHabitId = 1)))
                 insertEntries(listOf(HabitEntry(1, 19_000, EntryValue.YES_MANUAL, "felt good")))
-                insertDebts(listOf(Debt(id = 1, person = "Rafi", amountMinor = 50_000, iOwe = false, dueEpochDay = 19_010, createdAt = 3)))
+                insertDebts(listOf(Debt(id = 1, person = "Rafi", amountMinor = 50_000, iOwe = false, dueEpochDay = 19_010, createdAt = 3, paidMinor = 10_000)))
                 insertLists(listOf(TaskList(id = 1, name = "Home")))
                 insertBudgets(listOf(Budget(id = 1, name = "Food", targetMinor = 9000, startEpochDay = 19_000, rollover = true)))
+                insertRoutines(listOf(com.hos.app.core.database.Routine(id = 1, name = "Morning", steps = "Wudu\nFajr")))
                 insertDayNotes(listOf(com.hos.app.core.database.DayNote(19_000, 4, "good day")))
                 insertFavorites(listOf(Favorite(id = 1, type = TxnType.EXPENSE, amountMinor = 2000, walletId = 1, categoryId = 1, title = "Bus")))
                 insertTasks(listOf(

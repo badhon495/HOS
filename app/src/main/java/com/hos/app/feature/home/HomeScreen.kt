@@ -237,6 +237,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                 }
             }
         }
+        item(key = "forecast") { ForecastCard(app, s.settings, s.totalMinor, vm.today, Modifier.padding(top = 12.dp)) }
         item(key = "favorites") { com.hos.app.feature.budget.FavoritesRow(app, s.settings, Modifier.padding(top = 12.dp)) }
         if (s.recent.isNotEmpty()) {
             item(key = "recentTitle") {
@@ -252,7 +253,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
         }
 
         // 3. Tasks
-        item(key = "checkin") { com.hos.app.feature.checkin.DailyCheckIn(app, vm.today, Modifier.padding(top = 16.dp)) }
+        item(key = "checkin") { com.hos.app.feature.checkin.DailyCheckIn(app, vm.today, Modifier.padding(top = 16.dp), onHistory = { nav.navigate(Routes.MOODS) }) }
         item(key = "taskTitle") {
             SectionTitle("Tasks", Modifier.padding(top = 10.dp), action = "New task", onAction = { nav.navigate(Routes.taskEdit()) })
         }

@@ -176,6 +176,21 @@ data class Debt(
     val dueEpochDay: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val settledAt: Long? = null,
+    /** Paid back so far (partial repayments); settled once it reaches [amountMinor]. */
+    @ColumnInfo(defaultValue = "0") val paidMinor: Long = 0,
+) {
+    val remainingMinor: Long get() = (amountMinor - paidMinor).coerceAtLeast(0)
+}
+
+/** A reusable checklist (e.g. morning routine); starting it creates today's task with these steps. */
+@Immutable @Serializable
+@Entity(tableName = "routine")
+data class Routine(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    /** One step per line. */
+    val steps: String,
+    val sortOrder: Int = 0,
 )
 
 // ---------- Goals / habits ----------

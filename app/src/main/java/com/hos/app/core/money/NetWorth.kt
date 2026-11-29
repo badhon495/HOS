@@ -35,7 +35,7 @@ object NetWorth {
             }
             fun sum(kind: Int) = bal.entries.sumOf { (id, v) -> counted[id]!!.let { w -> if (w.kind == kind) (v * w.rateToMain).roundToLong() else 0L } }
             val open = debts.filter { it.createdAt < at && (it.settledAt == null || it.settledAt >= at) }
-            NetWorthPoint(at, sum(WalletKind.LIQUID), sum(WalletKind.SAVINGS), open.sumOf { if (it.iOwe) -it.amountMinor else it.amountMinor })
+            NetWorthPoint(at, sum(WalletKind.LIQUID), sum(WalletKind.SAVINGS), open.sumOf { if (it.iOwe) -it.remainingMinor else it.remainingMinor })
         }
     }
 }

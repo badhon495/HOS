@@ -55,11 +55,11 @@ fun LazyListScope.debtsTab(debts: List<Debt>, settings: AppSettings, today: Long
             Row(Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text("Owed to me", fontSize = 12.sp, color = c.dim)
-                    Text(settings.money(open.filter { !it.iOwe }.sumOf { it.amountMinor }), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.sage)
+                    Text(settings.money(open.filter { !it.iOwe }.sumOf { it.remainingMinor }), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.sage)
                 }
                 Column(Modifier.weight(1f)) {
                     Text("I owe", fontSize = 12.sp, color = c.dim)
-                    Text(settings.money(open.filter { it.iOwe }.sumOf { it.amountMinor }), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.terra)
+                    Text(settings.money(open.filter { it.iOwe }.sumOf { it.remainingMinor }), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.terra)
                 }
             }
         }
@@ -89,7 +89,10 @@ private fun DebtRow(d: Debt, settings: AppSettings, today: Long, onClick: () -> 
             Text(listOfNotNull(if (d.iOwe) "I owe" else "Owes me", if (settled) "paid back" else due, d.note.ifBlank { null }).joinToString(" · "),
                 fontSize = 12.sp, color = if (!settled && (d.dueEpochDay ?: Long.MAX_VALUE) < today) c.terra else c.faint)
         }
-        Text(settings.money(d.amountMinor), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (settled) c.faint else if (d.iOwe) c.terra else c.sage)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(settings.money(if (settled) d.amountMinor else d.remainingMinor), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (settled) c.faint else if (d.iOwe) c.terra else c.sage)
+            if (!settled && d.paidMinor > 0) Text("of ${settings.money(d.amountMinor)}", fontSize = 11.sp, color = c.faint)
+        }
     }
 }
 
@@ -106,6 +109,8 @@ fun DebtDialog(app: HosApplication, initial: Debt, wallets: List<WalletBalance>,
     val walletNames = listOf("Don't record") + wallets.map { it.wallet.name }
     fun walletId() = if (walletIndex == 0) null else wallets[walletIndex - 1].wallet.id
     val minor = amount.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0
+    var payment by remember { mutableStateOf("") }
+    val paymentMinor = payment.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0
 
     AlertDialog(
         onDismissRequest = onDismiss, shape = DialogShape, containerColor = c.card,
@@ -117,6 +122,10 @@ fun DebtDialog(app: HosApplication, initial: Debt, wallets: List<WalletBalance>,
                 HosTextField(amount, { amount = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Amount", keyboardType = KeyboardType.Decimal)
                 HosTextField(d.note, { d = d.copy(note = it) }, "Note (optional)")
                 ValueRow("Due", d.dueEpochDay?.let { Dates.shortDate(it) } ?: "No date", { picker = "due" }, HosIcons.Calendar)
+                if (!isNew && d.settledAt == null) {
+                    if (d.paidMinor > 0) Text("Paid back ${Money.format(d.paidMinor, "", false)} · ${Money.format(d.remainingMinor, "", false)} left", fontSize = 13.sp, color = c.sage, modifier = Modifier.padding(top = 6.dp))
+                    HosTextField(payment, { payment = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Part payment (optional)", keyboardType = KeyboardType.Decimal)
+                }
                 if (isNew || d.settledAt == null) {
                     ValueRow(if (isNew) "Record in wallet" else "Repayment wallet", walletNames[walletIndex], { picker = "wallet" }, HosIcons.Wallet)
                     Text(if (isNew) "Pick a wallet to record the money leaving or arriving now." else "Pick a wallet to record the repayment.", fontSize = 12.sp, color = c.faint)
@@ -125,20 +134,24 @@ fun DebtDialog(app: HosApplication, initial: Debt, wallets: List<WalletBalance>,
         },
         confirmButton = {
             Row {
-                if (!isNew && d.settledAt == null) TextButton(onClick = {
+                if (!isNew && d.settledAt == null && paymentMinor > 0) TextButton(onClick = {
+                    scope.launch { app.money.repayDebt(d.copy(amountMinor = minor.takeIf { it > 0 } ?: d.amountMinor), paymentMinor, walletId()) }
+                    onDismiss()
+                }) { Text("Record payment", color = c.sage) }
+                else if (!isNew && d.settledAt == null) TextButton(onClick = {
                     scope.launch { app.money.settleDebt(d.copy(amountMinor = minor.takeIf { it > 0 } ?: d.amountMinor), walletId()) }
                     onDismiss()
                 }) { Text("Mark paid", color = c.sage) }
                 TextButton(enabled = d.person.isNotBlank() && minor > 0, onClick = {
                     val saved = d.copy(person = d.person.trim(), amountMinor = minor, note = d.note.trim())
-                    scope.launch { if (isNew) app.money.addDebt(saved, walletId()) else app.database.moneyDao().upsertDebt(saved) }
+                    scope.launch { if (isNew) app.money.addDebt(saved, walletId()) else app.money.saveDebt(saved) }
                     onDismiss()
                 }) { Text("Save", color = c.sage) }
             }
         },
         dismissButton = {
             Row {
-                if (!isNew) TextButton(onClick = { scope.launch { app.database.moneyDao().deleteDebt(initial) }; onDismiss() }) { Text("Delete", color = c.terra) }
+                if (!isNew) TextButton(onClick = { scope.launch { app.money.deleteDebt(initial) }; onDismiss() }) { Text("Delete", color = c.terra) }
                 TextButton(onClick = onDismiss) { Text("Cancel", color = c.dim) }
             }
         },

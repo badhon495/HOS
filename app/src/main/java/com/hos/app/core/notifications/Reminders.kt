@@ -38,6 +38,10 @@ object Reminders {
     const val ACTION_TASK_DONE = "com.hos.app.TASK_DONE"
     const val ACTION_BILL = "com.hos.app.BILL_REMINDER"
     const val ACTION_REVIEW = "com.hos.app.WEEKLY_REVIEW"
+    const val ACTION_DEBT = "com.hos.app.DEBT_DUE"
+    const val ACTION_PLAN = "com.hos.app.PLAN_NUDGE"
+    const val ACTION_MORNING = "com.hos.app.MORNING_SUMMARY"
+    const val CH_DAILY = "daily"
     const val EXTRA_ID = "id"
 
     private const val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -47,6 +51,9 @@ object Reminders {
     fun budgetCode(id: Long) = (id * 10 + 3).toInt()
     fun billCode(id: Long) = (id * 10 + 4).toInt()
     const val REVIEW_CODE = 9
+    const val PLAN_CODE = 19
+    const val MORNING_CODE = 29
+    fun debtCode(id: Long) = (id * 10 + 8).toInt()
     /** Distinct per message so several suggestions can stay visible; stays clear of the id*10+n codes' last digit. */
     fun smsCode(body: String) = body.hashCode() * 10 + 7
 
@@ -60,6 +67,7 @@ object Reminders {
                 NotificationChannel(CH_BILLS, "Bill reminders", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CH_REVIEW, "Weekly review", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(CH_SMS, "Records from SMS", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(CH_DAILY, "Daily plan & summary", NotificationManager.IMPORTANCE_LOW),
             ),
         )
     }
@@ -130,6 +138,29 @@ object Reminders {
         val lastDay = java.time.DayOfWeek.of(firstDayOfWeek).minus(1)
         var at = LocalDateTime.now().with(java.time.temporal.TemporalAdjusters.nextOrSame(lastDay)).withHour(19).withMinute(0).withSecond(0).withNano(0)
         if (!at.isAfter(LocalDateTime.now())) at = at.plusWeeks(1)
+        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
+    }
+
+    /** Debt due: 9:00 on the due day while it is still open. */
+    fun scheduleDebt(context: Context, d: com.hos.app.core.database.Debt) {
+        val pi = receiverIntent(context, ACTION_DEBT, d.id, debtCode(d.id))
+        val due = d.dueEpochDay
+        val at = due?.let { Dates.startOfDay(it) + 9 * 3_600_000L }
+        if (at == null || d.settledAt != null || at <= System.currentTimeMillis()) { alarm(context).cancel(pi); return }
+        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+    }
+
+    fun cancelDebt(context: Context, id: Long) {
+        alarm(context).cancel(receiverIntent(context, ACTION_DEBT, id, debtCode(id)))
+        NotificationManagerCompat.from(context).cancel(debtCode(id))
+    }
+
+    /** Daily alarm at [minute] of day, or cancelled when [enabled] is false. */
+    fun scheduleDaily(context: Context, action: String, code: Int, minute: Int, enabled: Boolean) {
+        val pi = receiverIntent(context, action, 0, code)
+        if (!enabled) { alarm(context).cancel(pi); return }
+        var at = LocalDateTime.now().withHour(minute / 60).withMinute(minute % 60).withSecond(0).withNano(0)
+        if (!at.isAfter(LocalDateTime.now())) at = at.plusDays(1)
         alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
     }
 

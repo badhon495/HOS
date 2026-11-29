@@ -183,6 +183,7 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ScreenHeader("Tasks", subtitle = "${s.todayCount} for today") {
+            IconAction(HosIcons.Repeat, "Routines") { nav.navigate(Routes.ROUTINES) }
             IconAction(HosIcons.Search, "Search") { searching = !searching; if (!searching) vm.filter.value = vm.filter.value.copy(query = "") }
             IconAction(HosIcons.Plus, "New task") { nav.navigate(Routes.taskEdit()) }
         }

@@ -10,6 +10,7 @@ import com.hos.app.core.database.Debt
 import com.hos.app.core.database.EntryValue
 import com.hos.app.core.database.Favorite
 import com.hos.app.core.database.DayNote
+import com.hos.app.core.database.Routine
 import com.hos.app.core.database.Habit
 import com.hos.app.core.database.HabitEntry
 import com.hos.app.core.database.LifeGoal
@@ -28,8 +29,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 // 2: wallet kind/savings goal, debts, task focus minutes. 3: favourites, splits, habit rewards, rollover.
-// 4: daily check-ins, habit stacking. Older files decode with defaults.
-const val BACKUP_VERSION = 4
+// 4: daily check-ins, habit stacking. 5: routines, partial debt repayments. Older files decode with defaults.
+const val BACKUP_VERSION = 5
 
 @Serializable
 data class BackupFile(
@@ -49,6 +50,7 @@ data class BackupFile(
     val debts: List<Debt> = emptyList(),
     val favorites: List<Favorite> = emptyList(),
     val dayNotes: List<DayNote> = emptyList(),
+    val routines: List<Routine> = emptyList(),
 )
 
 class BackupRepository(private val context: Context, private val db: AppDatabase) {
@@ -61,7 +63,7 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
             wallets = dao.wallets(), categories = dao.categories(), txns = dao.txns(),
             recurring = dao.recurring(), budgets = dao.budgets(), goals = dao.goals(),
             habits = dao.habits(), entries = dao.entries(), lists = dao.lists(), tasks = dao.tasks(), debts = dao.debts(),
-            favorites = dao.favorites(), dayNotes = dao.dayNotes(),
+            favorites = dao.favorites(), dayNotes = dao.dayNotes(), routines = dao.routines(),
         )
     }
 
@@ -101,12 +103,13 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         dao.insertTasks(b.tasks.sortedBy { it.parentId != null })
         dao.insertFavorites(b.favorites)
         dao.insertDayNotes(b.dayNotes)
+        dao.insertRoutines(b.routines)
     }
 
     suspend fun wipe() = db.withTransaction { clearAll() }
 
     private suspend fun clearAll() {
-        dao.clearFavorites(); dao.clearDayNotes(); dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
+        dao.clearFavorites(); dao.clearDayNotes(); dao.clearRoutines(); dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
         dao.clearBudgets(); dao.clearRecurring(); dao.clearTxns(); dao.clearCategories(); dao.clearWallets(); dao.clearDebts()
     }
 

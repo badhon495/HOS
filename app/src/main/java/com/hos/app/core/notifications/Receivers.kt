@@ -48,6 +48,28 @@ class ReminderReceiver : BroadcastReceiver() {
                             "See your spending, habits and tasks for this week", MainActivity.OPEN_REVIEW)
                         Reminders.scheduleReview(context, settings.firstDayOfWeek, settings.weeklyReview)
                     }
+                    Reminders.ACTION_DEBT -> {
+                        val d = app.database.moneyDao().debt(id) ?: return@launch
+                        if (d.settledAt == null) {
+                            val amount = Money.format(d.remainingMinor, settings.currencySymbol, settings.symbolAfter, settings.privacyMode)
+                            Reminders.showSimple(context, Reminders.CH_BILLS, Reminders.debtCode(id),
+                                if (d.iOwe) "Pay back ${d.person} today" else "${d.person} owes you today",
+                                "$amount due" + if (d.note.isNotBlank()) " · ${d.note}" else "", MainActivity.OPEN_BUDGET)
+                        }
+                    }
+                    Reminders.ACTION_PLAN -> {
+                        if (settings.planReminder && settings.planDay != Dates.today() + 1) {
+                            Reminders.showSimple(context, Reminders.CH_DAILY, Reminders.PLAN_CODE, "Plan tomorrow?",
+                                "Pick your top tasks and habits for tomorrow", com.hos.app.Routes.plan(Dates.today() + 1))
+                        }
+                        Reminders.scheduleDaily(context, Reminders.ACTION_PLAN, Reminders.PLAN_CODE, settings.planReminderMinute, settings.planReminder)
+                    }
+                    Reminders.ACTION_MORNING -> {
+                        if (settings.morningSummary) DailySummary.text(app)?.let { (title, text) ->
+                            Reminders.showSimple(context, Reminders.CH_DAILY, Reminders.MORNING_CODE, title, text, MainActivity.OPEN_HOME)
+                        }
+                        Reminders.scheduleDaily(context, Reminders.ACTION_MORNING, Reminders.MORNING_CODE, settings.morningSummaryMinute, settings.morningSummary)
+                    }
                     Reminders.ACTION_TASK_DONE -> {
                         app.database.taskDao().task(id)?.let { app.tasks.complete(it) }
                         Reminders.cancelNotification(context, Reminders.taskCode(id))

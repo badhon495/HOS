@@ -114,6 +114,8 @@ object Routes {
     const val GOAL_DETAIL = "goal/{id}"
     fun goalDetail(id: Long) = "goal/$id"
     const val SEARCH = "search"
+    const val MOODS = "moods"
+    const val ROUTINES = "routines"
     const val PLAN = "plan/{day}"
     fun plan(day: Long) = "plan/$day"
     const val REVIEW = "review?year={year}"
@@ -170,7 +172,8 @@ fun HosApp(
                 MainActivity.OPEN_SPEND -> nav.navigate(Routes.txn(type = 0))
                 MainActivity.OPEN_NEW_TASK -> nav.navigate(Routes.taskEdit())
                 MainActivity.OPEN_REVIEW -> nav.navigate(Routes.review())
-                else -> if (pendingOpen.startsWith("txn?")) nav.navigate(pendingOpen)
+                MainActivity.OPEN_HOME -> nav.navigate(Routes.HOME) { launchSingleTop = true }
+                else -> if (pendingOpen.startsWith("txn?") || pendingOpen.startsWith("plan/")) nav.navigate(pendingOpen)
             }
             onPendingOpenConsumed()
         }
@@ -231,6 +234,8 @@ fun HosApp(
                         HabitEditorScreen(app, it.arguments!!.getLong("id"), it.arguments!!.getLong("goalId"), back)
                     }
                     composable(Routes.SEARCH) { SearchScreen(app, nav) }
+                    composable(Routes.MOODS) { com.hos.app.feature.checkin.MoodCalendarScreen(app, back) }
+                    composable(Routes.ROUTINES) { com.hos.app.feature.tasks.RoutinesScreen(app, back) }
                     composable(Routes.PLAN, listOf(longArg("day"))) { com.hos.app.feature.plan.PlanScreen(app, it.arguments!!.getLong("day"), back) }
                     composable(Routes.REVIEW, listOf(navArgument("year") { type = NavType.IntType; defaultValue = 0 })) {
                         ReviewScreen(app, it.arguments!!.getInt("year"), nav)

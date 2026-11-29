@@ -49,8 +49,11 @@ import com.hos.app.ui.theme.PillShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private data class Results(val txns: List<TxnRow>, val tasks: List<TaskRow>, val habits: List<Habit>, val goals: List<LifeGoal>) {
-    val isEmpty get() = txns.isEmpty() && tasks.isEmpty() && habits.isEmpty() && goals.isEmpty()
+private data class Results(
+    val txns: List<TxnRow>, val tasks: List<TaskRow>, val habits: List<Habit>, val goals: List<LifeGoal>,
+    val notes: List<com.hos.app.core.database.DayNote> = emptyList(),
+) {
+    val isEmpty get() = txns.isEmpty() && tasks.isEmpty() && habits.isEmpty() && goals.isEmpty() && notes.isEmpty()
 }
 
 /** One box across records, tasks, habits and goals. */
@@ -83,7 +86,8 @@ fun SearchScreen(app: HosApplication, nav: NavController) {
         val txns = if (span != null) app.database.moneyDao().searchTxnsBetween(q, Dates.startOfDay(span.first), Dates.startOfDay(span.second + 1))
             else app.database.moneyDao().searchTxns(q)
         results = if (q.isEmpty()) Results(txns, emptyList(), emptyList(), emptyList())
-        else Results(txns, app.database.taskDao().search(q), app.database.habitDao().searchHabits(q), app.database.habitDao().searchGoals(q))
+        else Results(txns, app.database.taskDao().search(q), app.database.habitDao().searchHabits(q), app.database.habitDao().searchGoals(q),
+            app.database.habitDao().searchDayNotes(q))
     }
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
@@ -110,6 +114,12 @@ fun SearchScreen(app: HosApplication, nav: NavController) {
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
             if (r == null) return@LazyColumn
             if (r.isEmpty) item { EmptyState("list", "Nothing found", "Try a shorter word or a #tag.") }
+            if (r.notes.isNotEmpty()) {
+                item { SectionTitle("Check-ins") }
+                items(r.notes, key = { "n${it.epochDay}" }) { n ->
+                    Line((if (n.mood > 0) com.hos.app.feature.checkin.MOOD_FACES[n.mood - 1] + "  " else "") + Dates.relativeDay(n.epochDay), n.note) { nav.navigate(Routes.MOODS) }
+                }
+            }
             if (r.goals.isNotEmpty()) {
                 item { SectionTitle("Life goals") }
                 items(r.goals, key = { "g${it.id}" }) { g -> Line(g.title, g.why) { nav.navigate(Routes.goalDetail(g.id)) } }

@@ -576,6 +576,26 @@ private fun insightText(i: Insight, settings: AppSettings): Triple<String, Color
 
 private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
     item(key = "month") { MonthSwitcher(s.month, s.startDay, vm::shiftMonth) }
+    item(key = "report") {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        PillButton(if (busy) "Preparing…" else "Share monthly report", {
+            if (busy) return@PillButton
+            busy = true
+            scope.launch {
+                runCatching {
+                    val label = periodLabel(s.month, s.startDay)
+                    val data = com.hos.app.core.report.MonthlyReport.gather(vm.app, s.month, s.startDay, label)
+                    val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        com.hos.app.core.report.MonthlyReport.render(data, s.settings.currencySymbol, s.settings.symbolAfter)
+                    }
+                    com.hos.app.core.report.MonthlyReport.share(context, bmp, "hos-report-${s.month}")
+                }
+                busy = false
+            }
+        }, Modifier.fillMaxWidth().padding(bottom = 12.dp), PillStyle.TONAL, icon = HosIcons.Chart)
+    }
     val insights = run {
         val curEnd = minOf(s.periodEnd, vm.today + 1)
         val prevStart = MoneyPeriod.start(s.month.minusMonths(1), s.startDay)

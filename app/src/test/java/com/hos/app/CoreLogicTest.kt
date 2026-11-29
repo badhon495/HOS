@@ -344,4 +344,36 @@ class CoreLogicTest {
         assertEquals(7.0 / 3, off, 1e-9)
         assertNull(com.hos.app.feature.checkin.moodPattern(stats, notes.take(4)))
     }
+
+    // ---- Safe to spend / forecast ----
+    @Test fun forecastToPayday() {
+        val day0 = 20_000L
+        fun at(d: Long) = com.hos.app.core.time.Dates.startOfDay(d) + 9 * 3_600_000L
+        val rent = com.hos.app.core.database.RecurringTxn(id = 1, type = TxnType.EXPENSE, amountMinor = 3000, walletId = 1, nextMillis = at(day0 + 3))
+        val salary = com.hos.app.core.database.RecurringTxn(id = 2, type = TxnType.INCOME, amountMinor = 9000, walletId = 1, nextMillis = at(day0 + 20))
+        val f = com.hos.app.core.money.Forecasts.compute(available = 5000, today = day0, paydayExclusive = day0 + 10, recurring = listOf(rent, salary), usualDaily = 300)
+        assertEquals(10L, f.daysLeft)
+        assertEquals(3000L, f.billsDue) // salary falls after payday
+        assertEquals(200L, f.safePerDay) // (5000 - 3000) / 10
+        assertEquals(5000L - 3000 - 3000, f.endBalance)
+        assertEquals(day0 + 6, f.shortOn) // 5000-3000(rent)-7*300 < 0 on day 6
+        assertEquals(-1000L, f.lowest)
+        val rich = com.hos.app.core.money.Forecasts.compute(50_000, day0, day0 + 10, emptyList(), 300)
+        assertNull(rich.shortOn)
+        assertEquals(5000L, rich.safePerDay)
+    }
+
+    // ---- Goal progress / debts ----
+    @Test fun goalProgressSkipsUnusedParts() {
+        val p = com.hos.app.core.habits.GoalProgress.of(listOf(0.5, 0.7), tasksDone = 1, tasksTotal = 4, saved = 0, savingGoal = 0)
+        assertEquals(0.6, p.habits!!, 1e-9)
+        assertEquals(0.25, p.tasks!!, 1e-9)
+        assertNull(p.savings)
+        assertEquals(0.425, p.overall, 1e-9)
+        assertEquals(1.0, com.hos.app.core.habits.GoalProgress.of(emptyList(), 0, 0, 900, 500).overall, 1e-9)
+        assertEquals(0.0, com.hos.app.core.habits.GoalProgress.of(emptyList(), 0, 0, 0, 0).overall, 1e-9)
+        val d = com.hos.app.core.database.Debt(person = "R", amountMinor = 500, iOwe = false, paidMinor = 200)
+        assertEquals(300L, d.remainingMinor)
+        assertEquals(0L, d.copy(paidMinor = 900).remainingMinor)
+    }
 }

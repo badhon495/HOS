@@ -49,8 +49,7 @@ class HosApplication : Application() {
             money.generateRecurring()
             // Housekeeping waits until the first screen has drawn, so it doesn't compete with startup.
             delay(STARTUP_DEFER_MS)
-            money.scheduleBills()
-            prefs.current().let { Reminders.scheduleReview(this@HosApplication, it.firstDayOfWeek, it.weeklyReview) }
+            rescheduleDaily()
             money.checkBudgetAlerts()
             runAutoBackupIfDue()
             Receipts.cleanup(this@HosApplication, database.moneyDao().photoPaths())
@@ -64,8 +63,16 @@ class HosApplication : Application() {
     suspend fun rescheduleAll() {
         database.habitDao().habitsWithReminders().forEach { Reminders.scheduleHabit(this, it) }
         database.taskDao().pendingReminders(System.currentTimeMillis()).forEach { Reminders.scheduleTask(this, it) }
+        rescheduleDaily()
+    }
+
+    private suspend fun rescheduleDaily() {
         money.scheduleBills()
-        prefs.current().let { Reminders.scheduleReview(this, it.firstDayOfWeek, it.weeklyReview) }
+        money.scheduleDebts()
+        val s = prefs.current()
+        Reminders.scheduleReview(this, s.firstDayOfWeek, s.weeklyReview)
+        Reminders.scheduleDaily(this, Reminders.ACTION_PLAN, Reminders.PLAN_CODE, s.planReminderMinute, s.planReminder)
+        Reminders.scheduleDaily(this, Reminders.ACTION_MORNING, Reminders.MORNING_CODE, s.morningSummaryMinute, s.morningSummary)
     }
 
     private suspend fun runAutoBackupIfDue() {

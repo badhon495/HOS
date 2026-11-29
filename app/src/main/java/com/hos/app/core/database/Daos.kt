@@ -107,6 +107,8 @@ interface MoneyDao {
     @Query("SELECT * FROM debt ORDER BY settledAt IS NOT NULL, settledAt DESC, dueEpochDay IS NULL, dueEpochDay, createdAt DESC")
     fun observeDebts(): Flow<List<Debt>>
     @Upsert suspend fun upsertDebt(d: Debt): Long
+    @Query("SELECT * FROM debt WHERE id = :id") suspend fun debt(id: Long): Debt?
+    @Query("SELECT * FROM debt WHERE settledAt IS NULL AND dueEpochDay IS NOT NULL") suspend fun openDebtsWithDue(): List<Debt>
     @Delete suspend fun deleteDebt(d: Debt)
 
     // Favourites
@@ -155,6 +157,14 @@ interface HabitDao {
     @Query("SELECT * FROM day_note WHERE epochDay = :day") fun observeDayNote(day: Long): Flow<DayNote?>
     @Query("SELECT * FROM day_note WHERE mood > 0") fun observeMoods(): Flow<List<DayNote>>
     @Upsert suspend fun upsertDayNote(n: DayNote)
+    @Query("SELECT * FROM day_note WHERE note LIKE '%' || :q || '%' ORDER BY epochDay DESC LIMIT 30") suspend fun searchDayNotes(q: String): List<DayNote>
+    @Query("SELECT * FROM day_note WHERE epochDay >= :from AND epochDay < :to") fun observeDayNotes(from: Long, to: Long): Flow<List<DayNote>>
+    @Query("SELECT * FROM day_note WHERE epochDay >= :from AND epochDay < :to") suspend fun dayNotesBetween(from: Long, to: Long): List<DayNote>
+
+    // Routines
+    @Query("SELECT * FROM routine ORDER BY sortOrder, id") fun observeRoutines(): Flow<List<Routine>>
+    @Upsert suspend fun upsertRoutine(r: Routine): Long
+    @Delete suspend fun deleteRoutine(r: Routine)
     @Query("SELECT * FROM habit_entry WHERE habitId = :habitId") suspend fun entries(habitId: Long): List<HabitEntry>
     @Query("SELECT * FROM habit_entry WHERE habitId = :habitId AND epochDay = :day") suspend fun entry(habitId: Long, day: Long): HabitEntry?
     @Upsert suspend fun upsertEntry(e: HabitEntry)
@@ -240,6 +250,9 @@ interface BackupDao {
     @Query("SELECT * FROM debt") suspend fun debts(): List<Debt>
     @Query("SELECT * FROM favorite") suspend fun favorites(): List<Favorite>
     @Query("SELECT * FROM day_note") suspend fun dayNotes(): List<DayNote>
+    @Query("SELECT * FROM routine") suspend fun routines(): List<Routine>
+    @Insert suspend fun insertRoutines(x: List<Routine>)
+    @Query("DELETE FROM routine") suspend fun clearRoutines()
     @Insert suspend fun insertDayNotes(x: List<DayNote>)
     @Query("DELETE FROM day_note") suspend fun clearDayNotes()
     @Insert suspend fun insertFavorites(x: List<Favorite>)
