@@ -104,7 +104,12 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
     val rewardOn = h.rewardFromWalletId != null
     val rewardMinor = rewardText.toDoubleOrNull()?.let { com.hos.app.core.money.Money.toMinor(it) } ?: 0L
     val rewardOk = !rewardOn || (rewardMinor > 0 && h.rewardToWalletId != null && h.rewardToWalletId != h.rewardFromWalletId)
-    val valid = h.name.isNotBlank() && h.goalId != 0L && rewardOk && (h.kind == HabitKind.YES_NO || (targetText.toDoubleOrNull() ?: 0.0) > 0)
+    val autoOk = when (h.autoRule) {
+        com.hos.app.core.habits.AutoRule.NO_SPEND_CATEGORY -> h.autoCategoryId != null
+        com.hos.app.core.habits.AutoRule.SPEND_UNDER -> (h.autoAmountMinor ?: 0) > 0
+        else -> true
+    }
+    val valid = h.name.isNotBlank() && h.goalId != 0L && rewardOk && autoOk && (h.kind == HabitKind.YES_NO || (targetText.toDoubleOrNull() ?: 0.0) > 0)
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
         ScreenHeader(if (id == 0L) "New habit" else "Edit habit", onBack = onBack) {
@@ -155,6 +160,11 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                 listOf("High", "Medium", "Low", "Lowest").forEachIndexed { i, l -> HosChip(l, h.priority == i + 1, { h = h.copy(priority = i + 1) }) }
             }
 
+            SectionTitle("Time of day")
+            HosCard(padding = 8.dp) {
+                ValueRow("Usually done", timeOfDayLabels[h.timeOfDay], { dialog = "timeOfDay" }, HosIcons.Calendar)
+            }
+
             SectionTitle("Colour")
             ColorPicker(h.color) { h = h.copy(color = it) }
 
@@ -162,7 +172,10 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
             HosCard(padding = 8.dp) {
                 SwitchRow("Remind me", h.reminderMinute != null, { if (it) askNotifications(); h = h.copy(reminderMinute = if (it) 8 * 60 else null) })
                 if (h.reminderMinute != null) {
-                    ValueRow("Time", Dates.time(h.reminderMinute!!), { dialog = "time" }, HosIcons.Bell)
+                    val prayer = h.prayer?.let { com.hos.app.core.prayer.Prayer.entries.getOrNull(it) }
+                    ValueRow("Remind at", prayer?.let { it.title + offsetLabel(h.prayerOffset) } ?: "A set time", { dialog = "remindAt" }, HosIcons.Bell)
+                    if (prayer == null) ValueRow("Time", Dates.time(h.reminderMinute!!), { dialog = "time" }, HosIcons.Bell)
+                    else ValueRow("Offset", offsetLabel(h.prayerOffset).ifEmpty { "At the prayer time" }.trim(), { dialog = "prayerOffset" }, HosIcons.Bell)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(4.dp)) {
                         weekdayNames.forEachIndexed { i, n ->
                             val bit = 1 shl i
@@ -171,6 +184,33 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                     }
                 }
             }
+            if (h.kind == HabitKind.YES_NO) {
+                SectionTitle("Track automatically")
+                val cats by app.database.moneyDao().observeCategories().collectAsStateWithLifecycle(emptyList())
+                val expenseCats = cats.filter { !it.isArchived && it.type == com.hos.app.core.database.TxnType.EXPENSE }
+                HosCard(padding = 8.dp) {
+                    ValueRow("From money records", com.hos.app.core.habits.AutoRule.labels[h.autoRule ?: 0], { dialog = "auto" }, HosIcons.Wallet)
+                    when (h.autoRule) {
+                        com.hos.app.core.habits.AutoRule.NO_SPEND_CATEGORY ->
+                            ValueRow("Category", expenseCats.firstOrNull { it.id == h.autoCategoryId }?.name ?: "Choose…", { dialog = "autoCat" }, HosIcons.Grid)
+                        com.hos.app.core.habits.AutoRule.SPEND_UNDER -> HosTextField(
+                            h.autoAmountMinor?.let { com.hos.app.core.money.Money.toInput(it) } ?: "",
+                            { v -> h = h.copy(autoAmountMinor = v.filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { com.hos.app.core.money.Money.toMinor(it) }) },
+                            "Daily spending limit", keyboardType = KeyboardType.Decimal,
+                        )
+                        else -> {}
+                    }
+                    if (h.autoRule != null) Text("Ticks itself from your records (last 7 days are re-checked). Days count once they end, unless already decided.",
+                        fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(4.dp))
+                }
+                when (dialog) {
+                    "auto" -> ChoiceDialog("Track automatically", com.hos.app.core.habits.AutoRule.labels, h.autoRule ?: 0,
+                        { i -> h = h.copy(autoRule = i.takeIf { it > 0 }) }, { dialog = null })
+                    "autoCat" -> ChoiceDialog("Category", expenseCats.map { it.name }, expenseCats.indexOfFirst { it.id == h.autoCategoryId },
+                        { i -> h = h.copy(autoCategoryId = expenseCats[i].id) }, { dialog = null })
+                }
+            }
+
             SectionTitle("Habit stack")
             val others by app.database.habitDao().observeHabits().collectAsStateWithLifecycle(emptyList())
             val candidates = others.filter { !it.isArchived && it.id != h.id && it.afterHabitId != h.id }
@@ -220,10 +260,25 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                 activeWallets.indexOfFirst { it.id == if (from) h.rewardFromWalletId else h.rewardToWalletId },
                 { i -> h = if (from) h.copy(rewardFromWalletId = activeWallets[i].id) else h.copy(rewardToWalletId = activeWallets[i].id) }, { dialog = null })
         }
+        "timeOfDay" -> ChoiceDialog("Usually done", timeOfDayLabels, h.timeOfDay, { h = h.copy(timeOfDay = it) }, { dialog = null })
+        "remindAt" -> ChoiceDialog("Remind at", listOf("A set time") + com.hos.app.core.prayer.Prayer.entries.map { "${it.title} prayer time" },
+            (h.prayer ?: -1) + 1, { i -> h = h.copy(prayer = if (i == 0) null else i - 1) }, { dialog = null })
+        "prayerOffset" -> ChoiceDialog("Offset", prayerOffsets.map { offsetLabel(it).ifEmpty { "At the prayer time" }.trim() }, prayerOffsets.indexOf(h.prayerOffset).coerceAtLeast(0),
+            { i -> h = h.copy(prayerOffset = prayerOffsets[i]) }, { dialog = null })
         "time" -> MinutePickerDialog(h.reminderMinute ?: 480, { h = h.copy(reminderMinute = it) }, { dialog = null })
         "delete" -> ConfirmDialog("Delete habit?", "All its history is deleted. Linked tasks are kept but unlinked. Archive instead to keep history.", "Delete", {
             app.applicationScope.launch { app.habits.deleteHabit(h) }
             onBack()
         }, { dialog = null })
     }
+}
+
+private val timeOfDayLabels = listOf("Any time", "Morning", "Afternoon", "Evening")
+private val prayerOffsets = listOf(-30, -15, -10, 0, 10, 15, 20, 30, 45, 60)
+
+/** " · 15 min after", " · 10 min before" or "" for the prayer time itself. */
+private fun offsetLabel(min: Int) = when {
+    min > 0 -> " · $min min after"
+    min < 0 -> " · ${-min} min before"
+    else -> ""
 }

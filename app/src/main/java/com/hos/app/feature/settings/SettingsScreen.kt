@@ -1,5 +1,6 @@
 package com.hos.app.feature.settings
 
+import androidx.compose.runtime.LaunchedEffect
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -80,6 +81,10 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
     var dialog by remember { mutableStateOf<String?>(null) }
     var pendingRestore by remember { mutableStateOf<BackupFile?>(null) }
     var exportPassword by remember { mutableStateOf<CharArray?>(null) }
+    val walletRows by remember { app.database.moneyDao().observeWalletBalances() }.collectAsStateWithLifecycle(emptyList())
+    val wallets = walletRows.map { it.wallet }.filter { !it.isArchived }
+    var funText by remember { mutableStateOf("") }
+    LaunchedEffect(s.funPerTaskMinor) { if (funText.isEmpty() && s.funPerTaskMinor > 0) funText = com.hos.app.core.money.Money.toInput(s.funPerTaskMinor) }
     var lockedFile by remember { mutableStateOf<ByteArray?>(null) }
     fun <T> set(key: androidx.datastore.preferences.core.Preferences.Key<T>, v: T) = scope.launch { app.prefs.set(key, v) }
 
@@ -102,13 +107,17 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
             }.onFailure { snackbar?.show(it.message ?: "Could not read file") }
         }
     }
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            set(Keys.backupTreeUri, uri.toString())
+            set(Keys.autoBackup, true)
+        }
+    }
     val exportCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) scope.launch { runCatching { app.backup.exportCsv(uri) }.onSuccess { snackbar?.show("CSV exported") }.onFailure { snackbar?.show("Export failed") } }
     }
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    val smsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) set(Keys.smsSuggest, true) else snackbar?.show("SMS permission is needed for suggestions")
-    }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ScreenHeader("Settings")
@@ -128,14 +137,23 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                 HosTextField(s.currencySymbol, { if (it.isNotBlank()) set(Keys.currencySymbol, it.take(4)) }, "Currency symbol")
                 SwitchRow("Symbol after amount", s.symbolAfter, { set(Keys.symbolAfter, it) }, "100 ৳ instead of ৳100")
                 ValueRow("Month starts on", if (s.monthStartDay <= 1) "1st (calendar month)" else ordinal(s.monthStartDay), { dialog = "monthStart" }, HosIcons.Calendar)
-                SwitchRow("Suggest records from SMS", s.smsSuggest, { on ->
-                    when {
-                        !on -> set(Keys.smsSuggest, false)
-                        androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED -> set(Keys.smsSuggest, true)
-                        else -> smsPermission.launch(Manifest.permission.RECEIVE_SMS)
-                    }
-                }, "bKash, Nagad, Rocket and bank messages become a notification you can save. Messages aren't stored.")
                 SwitchRow("Privacy mode", s.privacyMode, { set(Keys.privacyMode, it) }, "Hide amounts")
+                if (s.on(com.hos.app.core.datastore.Feature.FUN_MONEY)) SwitchRow("Earn fun money", s.funReward, { on ->
+                    set(Keys.funReward, on)
+                    if (on && s.funFromWalletId == 0L) {
+                        wallets.firstOrNull { it.kind == com.hos.app.core.database.WalletKind.LIQUID }?.let { set(Keys.funFromWalletId, it.id) }
+                    }
+                }, "Finishing tasks moves money into a guilt-free fun wallet")
+                if (s.funReward && s.on(com.hos.app.core.datastore.Feature.FUN_MONEY)) {
+                    HosTextField(funText, { v ->
+                        funText = v.filter { it.isDigit() || it == '.' }
+                        set(Keys.funPerTaskMinor, funText.toDoubleOrNull()?.let { com.hos.app.core.money.Money.toMinor(it) } ?: 0L)
+                    }, "Amount per task", keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
+                    ValueRow("From", wallets.firstOrNull { it.id == s.funFromWalletId }?.name ?: "Choose…", { dialog = "funFrom" }, HosIcons.Wallet)
+                    ValueRow("Into", wallets.firstOrNull { it.id == s.funToWalletId }?.name ?: "Choose…", { dialog = "funTo" }, HosIcons.Wallet)
+                    SwitchRow("Only tasks in today's plan", s.funOnlyPlanned, { set(Keys.funOnlyPlanned, it) })
+                    if (s.funToWalletId == 0L || s.funToWalletId == s.funFromWalletId) Text("Pick two different wallets, e.g. Cash into a \"Fun\" wallet.", fontSize = 12.sp, color = c.terra)
+                }
                 ValueRow("Wallets", "Manage", { nav.navigate(Routes.WALLETS) }, HosIcons.Wallet)
                 ValueRow("Categories", "Manage", { nav.navigate(Routes.CATEGORIES) }, HosIcons.Grid)
                 ValueRow("Subscriptions & bills", "Manage", { nav.navigate(Routes.RECURRING) }, HosIcons.Repeat)
@@ -144,6 +162,16 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                 ValueRow("First day of week", DayOfWeek.of(s.firstDayOfWeek).getDisplayName(TextStyle.FULL, Locale.US), { dialog = "week" })
                 SwitchRow("Allow skip days", s.skipEnabled, { set(Keys.skipEnabled, it) }, "Skipped days don't break streaks")
                 ValueRow("Life goals", "Manage", { nav.navigate(Routes.GOALS) }, HosIcons.Target)
+                // Prayer times for habits reminded at Fajr, Dhuhr, …
+                ValueRow("Prayer times for", s.prayerCity, { dialog = "prayerCity" }, HosIcons.Calendar)
+                ValueRow("Calculation", runCatching { com.hos.app.core.prayer.PrayerMethod.valueOf(s.prayerMethod).title }.getOrDefault(s.prayerMethod), { dialog = "prayerMethod" })
+                SwitchRow("Hanafi Asr", s.prayerHanafi, { set(Keys.prayerHanafi, it) }, "Later Asr time, used in Bangladesh")
+                val todayTimes = remember(s.prayerLat, s.prayerLon, s.prayerMethod, s.prayerHanafi) {
+                    com.hos.app.core.prayer.PrayerTimes.minutes(java.time.LocalDate.now(), s.prayerLat, s.prayerLon, java.time.ZoneId.systemDefault(),
+                        runCatching { com.hos.app.core.prayer.PrayerMethod.valueOf(s.prayerMethod) }.getOrDefault(com.hos.app.core.prayer.PrayerMethod.KARACHI), s.prayerHanafi)
+                }
+                Text(com.hos.app.core.prayer.Prayer.entries.mapIndexed { i, p -> "${p.title} ${Dates.time(todayTimes[i])}" }.joinToString(" · "),
+                    fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(vertical = 4.dp))
             }
             Section("Privacy & lock", open == "lock", { open = if (open == "lock") "" else "lock" }) {
                 SwitchRow("App lock", s.appLock, { on ->
@@ -166,6 +194,11 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                     }, Modifier.padding(vertical = 8.dp), PillStyle.TONAL)
                 }
                 SwitchRow("Habit reminders", s.habitReminders, { set(Keys.habitReminders, it) })
+                SwitchRow("Evening habit nudge", s.habitNudge, {
+                    set(Keys.habitNudge, it)
+                    Reminders.scheduleDaily(context, Reminders.ACTION_HABIT_NUDGE, Reminders.HABIT_NUDGE_CODE, s.habitNudgeMinute, it)
+                }, "One reminder listing habits still undone at ${Dates.time(s.habitNudgeMinute)}")
+                if (s.habitNudge) ValueRow("Nudge time", Dates.time(s.habitNudgeMinute), { dialog = "nudgeTime" })
                 SwitchRow("Task reminders", s.taskReminders, { set(Keys.taskReminders, it) })
                 SwitchRow("Budget alerts", s.budgetAlerts, { set(Keys.budgetAlerts, it) })
                 SwitchRow("Bill reminders", s.billReminders, { set(Keys.billReminders, it) }, "The day before a recurring expense")
@@ -174,26 +207,87 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                     Reminders.scheduleDaily(context, Reminders.ACTION_MORNING, Reminders.MORNING_CODE, s.morningSummaryMinute, it)
                 }, "Today's tasks, habits, bills and debts at ${Dates.time(s.morningSummaryMinute)}")
                 if (s.morningSummary) ValueRow("Summary time", Dates.time(s.morningSummaryMinute), { dialog = "morning" })
-                SwitchRow("Plan tomorrow reminder", s.planReminder, {
+                if (s.on(com.hos.app.core.datastore.Feature.PLAN)) SwitchRow("Plan tomorrow reminder", s.planReminder, {
                     set(Keys.planReminder, it)
                     Reminders.scheduleDaily(context, Reminders.ACTION_PLAN, Reminders.PLAN_CODE, s.planReminderMinute, it)
                 }, "Skipped when tomorrow is already planned")
-                if (s.planReminder) ValueRow("Reminder time", Dates.time(s.planReminderMinute), { dialog = "planTime" })
+                if (s.planReminder && s.on(com.hos.app.core.datastore.Feature.PLAN)) ValueRow("Reminder time", Dates.time(s.planReminderMinute), { dialog = "planTime" })
+                if (s.on(com.hos.app.core.datastore.Feature.CHECKIN)) SwitchRow("Evening check-in", s.checkinReminder, {
+                    set(Keys.checkinReminder, it)
+                    Reminders.scheduleDaily(context, Reminders.ACTION_CHECKIN, Reminders.CHECKIN_CODE, s.checkinMinute, it)
+                }, "Mood buttons right in the notification; skipped if you already checked in")
+                if (s.checkinReminder && s.on(com.hos.app.core.datastore.Feature.CHECKIN)) ValueRow("Check-in time", Dates.time(s.checkinMinute), { dialog = "checkinTime" })
                 SwitchRow("Weekly review", s.weeklyReview, {
                     set(Keys.weeklyReview, it)
                     Reminders.scheduleReview(context, s.firstDayOfWeek, it)
                 }, "Evening before your week starts")
+            }
+            Section("Gemini (optional)", open == "gemini", { open = if (open == "gemini") "" else "gemini" },
+                description = if (s.geminiOn && s.geminiKeySealed.isNotEmpty()) "On · tap ✨ in quick add" else "Off") {
+                Text(
+                    "With your own Gemini API key, the ✨ button in quick add rewrites any note — casual wording, Bangla, long sentences — " +
+                        "into a line HOS understands. You still check the preview and tap Add.\n\n" +
+                        "Only what you typed, today's date and the names of your categories, wallets, habits, goals and people you have open debts with " +
+                        "are sent to Google, and only when you tap ✨. Get a key at aistudio.google.com.",
+                    fontSize = 12.sp, color = c.dim,
+                )
+                ValueRow("API key", if (s.geminiKeySealed.isEmpty()) "Not set" else "Saved", { dialog = "geminiKey" }, HosIcons.Tag)
+                SwitchRow("Use Gemini in quick add", s.geminiOn && s.geminiKeySealed.isNotEmpty(), { on ->
+                    if (on && s.geminiKeySealed.isEmpty()) dialog = "geminiKey" else set(Keys.geminiOn, on)
+                })
+                HosTextField(s.geminiModel, { set(Keys.geminiModel, it.trim().take(60)) }, "Model (empty = ${com.hos.app.core.ai.Gemini.DEFAULT_MODEL})")
+                SwitchRow("Weekly coach", s.geminiCoach, { set(Keys.geminiCoach, it) },
+                    "A ✨ button on Week in review. Sends habit names and counts, tasks done and overdue, and your average mood — no money, no notes.")
+                Text("✨ Break it down in the task editor sends only that task's title and notes.", fontSize = 12.sp, color = c.faint)
+                if (s.geminiKeySealed.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("Test key", {
+                        scope.launch {
+                            val key = com.hos.app.core.backup.KeystoreBox.open(s.geminiKeySealed)
+                            if (key == null) { snackbar?.show("Key couldn't be read — enter it again"); return@launch }
+                            runCatching { com.hos.app.core.ai.Gemini.test(key, s.geminiModel) }
+                                .onSuccess { snackbar?.show("Gemini is working") }
+                                .onFailure { snackbar?.show(it.message ?: "Gemini didn't answer") }
+                            key.fill(' ')
+                        }
+                    }, style = PillStyle.OUTLINE)
+                    PillButton("Remove key", { set(Keys.geminiKeySealed, ""); set(Keys.geminiOn, false) }, style = PillStyle.OUTLINE)
+                }
             }
             Section("Backup & data", open == "data", { open = if (open == "data") "" else "data" },
                 description = if (s.lastBackupAt > 0) "Last backup ${Dates.relativeDay(Dates.dayOf(s.lastBackupAt))}" else "Never backed up") {
                 PillButton("Export backup (JSON)", { dialog = "exportPw" }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.TONAL)
                 PillButton("Restore from backup", { importJson.launch(arrayOf("application/json", "*/*")) }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
                 PillButton("Export CSV (zip)", { exportCsv.launch("hos-export-${Dates.date(Dates.today())}.zip") }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
-                SwitchRow("Daily auto-backup", s.autoBackup, { set(Keys.autoBackup, it) }, "Keeps 7 days in ${app.backup.autoBackupDir()}")
+                SwitchRow("Daily auto-backup", s.autoBackup, { set(Keys.autoBackup, it) },
+                    if (s.backupTreeUri.isEmpty()) "Keeps 7 days in app storage — lost if the phone is reset. Pick a folder below." else "Keeps 7 days in your chosen folder")
+                ValueRow("Backup folder", if (s.backupTreeUri.isEmpty()) "App storage" else android.net.Uri.parse(s.backupTreeUri).lastPathSegment?.substringAfterLast(':')?.ifBlank { "Chosen folder" } ?: "Chosen folder",
+                    { pickFolder.launch(null) }, HosIcons.Archive)
+                if (s.backupTreeUri.isNotEmpty()) {
+                    SwitchRow("Protect auto-backups", s.backupPasswordSealed.isNotEmpty(), { on ->
+                        if (on) dialog = "autoPw" else set(Keys.backupPasswordSealed, "")
+                    }, "Encrypt daily files with a password (kept in the phone's secure key store)")
+                    PillButton("Back up now", {
+                        scope.launch {
+                            runCatching { app.runAutoBackup() }
+                                .onSuccess { app.prefs.set(Keys.lastBackupAt, System.currentTimeMillis()); snackbar?.show("Backup saved to your folder") }
+                                .onFailure { snackbar?.show("Backup failed: ${it.message ?: "folder not available"}") }
+                        }
+                    }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.OUTLINE)
+                    Text("Use app storage instead", fontSize = 13.sp, color = c.sage, modifier = Modifier.clickable { set(Keys.backupTreeUri, ""); set(Keys.backupPasswordSealed, "") }.padding(vertical = 6.dp))
+                }
                 PillButton("Delete all data", { dialog = "wipe" }, Modifier.fillMaxWidth().padding(vertical = 4.dp), PillStyle.TERRA)
             }
+            Section("Home & features", open == "features", { open = if (open == "features") "" else "features" }) {
+                ValueRow("Customise Home", "Order & hide cards", { nav.navigate(Routes.HOME_LAYOUT) }, HosIcons.Home)
+                val off = s.disabledFeatures.split(',').filter { it.isNotEmpty() }.toSet()
+                com.hos.app.core.datastore.Feature.entries.forEach { f ->
+                    SwitchRow(f.title, s.on(f), { on ->
+                        set(Keys.disabledFeatures, (if (on) off - f.key else off + f.key).joinToString(","))
+                    }, f.description)
+                }
+            }
             Section("About", open == "about", { open = if (open == "about") "" else "about" }) {
-                Text("HOS · budget, habits and tasks in one calm place.\nOffline. No account. No ads. Your data stays on this device.", color = c.dim, fontSize = 13.sp)
+                Text("HOS · budget, habits and tasks in one calm place.\nOffline. No account. No ads. Your data stays on this device, unless you turn on Gemini, which sends only the quick-add lines you choose.", color = c.dim, fontSize = 13.sp)
                 Text("Version ${com.hos.app.BuildConfig.VERSION_NAME}", color = c.faint, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
         }
@@ -206,6 +300,9 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
         "morning" -> MinutePickerDialog(s.morningSummaryMinute, {
             set(Keys.morningSummaryMinute, it); Reminders.scheduleDaily(context, Reminders.ACTION_MORNING, Reminders.MORNING_CODE, it, true)
         }, { dialog = null })
+        "checkinTime" -> MinutePickerDialog(s.checkinMinute, {
+            set(Keys.checkinMinute, it); Reminders.scheduleDaily(context, Reminders.ACTION_CHECKIN, Reminders.CHECKIN_CODE, it, true)
+        }, { dialog = null })
         "planTime" -> MinutePickerDialog(s.planReminderMinute, {
             set(Keys.planReminderMinute, it); Reminders.scheduleDaily(context, Reminders.ACTION_PLAN, Reminders.PLAN_CODE, it, true)
         }, { dialog = null })
@@ -214,9 +311,66 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
             ChoiceDialog("First day of week", days.map { DayOfWeek.of(it).getDisplayName(TextStyle.FULL, Locale.US) }, days.indexOf(s.firstDayOfWeek),
                 { set(Keys.firstDayOfWeek, days[it]); Reminders.scheduleReview(context, days[it], s.weeklyReview) }, { dialog = null })
         }
+        "funFrom", "funTo" -> ChoiceDialog(if (dialog == "funFrom") "From" else "Into", wallets.map { it.name },
+            wallets.indexOfFirst { it.id == if (dialog == "funFrom") s.funFromWalletId else s.funToWalletId },
+            { i -> set(if (dialog == "funFrom") Keys.funFromWalletId else Keys.funToWalletId, wallets[i].id) }, { dialog = null })
         "monthStart" -> ChoiceDialog(
             "Month starts on", (1..28).map { if (it == 1) "1st (calendar month)" else ordinal(it) }, s.monthStartDay - 1,
             { set(Keys.monthStartDay, it + 1) }, { dialog = null },
+        )
+        "prayerCity" -> ChoiceDialog("Prayer times for", com.hos.app.core.prayer.CITIES.map { it.name } + "Other place (coordinates)…",
+            com.hos.app.core.prayer.CITIES.indexOfFirst { it.name == s.prayerCity }, { i ->
+                if (i < com.hos.app.core.prayer.CITIES.size) {
+                    val city = com.hos.app.core.prayer.CITIES[i]
+                    set(Keys.prayerCity, city.name); set(Keys.prayerLat, city.lat.toString()); set(Keys.prayerLon, city.lon.toString())
+                } else dialog = "prayerCoords"
+            }, { if (dialog == "prayerCity") dialog = null })
+        "prayerCoords" -> {
+            var lat by remember { mutableStateOf(s.prayerLat.toString()) }
+            var lon by remember { mutableStateOf(s.prayerLon.toString()) }
+            val la = lat.toDoubleOrNull()?.takeIf { it in -66.0..66.0 } // beyond the polar circles prayer times aren't defined every day
+            val lo = lon.toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { dialog = null }, containerColor = c.card,
+                title = { Text("Your coordinates", color = c.text) },
+                text = {
+                    Column {
+                        Text("Find them in any map app (long-press your place).", fontSize = 12.sp, color = c.dim)
+                        HosTextField(lat, { lat = it }, "Latitude, e.g. 23.81", keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
+                        HosTextField(lon, { lon = it }, "Longitude, e.g. 90.41", keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal)
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(enabled = la != null && lo != null, onClick = {
+                        set(Keys.prayerCity, "%.2f, %.2f".format(la, lo)); set(Keys.prayerLat, la.toString()); set(Keys.prayerLon, lo.toString()); dialog = null
+                    }) { Text("Save", color = c.sage) }
+                },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { dialog = null }) { Text("Cancel", color = c.dim) } },
+            )
+        }
+        "prayerMethod" -> ChoiceDialog("Calculation", com.hos.app.core.prayer.PrayerMethod.entries.map { it.title },
+            com.hos.app.core.prayer.PrayerMethod.entries.indexOfFirst { it.name == s.prayerMethod }, { set(Keys.prayerMethod, com.hos.app.core.prayer.PrayerMethod.entries[it].name) }, { dialog = null })
+        "nudgeTime" -> MinutePickerDialog(s.habitNudgeMinute, {
+            set(Keys.habitNudgeMinute, it); Reminders.scheduleDaily(context, Reminders.ACTION_HABIT_NUDGE, Reminders.HABIT_NUDGE_CODE, it, true)
+        }, { dialog = null })
+        "geminiKey" -> PasswordDialog(
+            "Gemini API key", "Paste your key from aistudio.google.com. It's kept encrypted on this phone.", "Save",
+            confirmTwice = false, allowBlank = false,
+            onConfirm = { k ->
+                k?.let {
+                    val trimmed = String(it).trim().toCharArray()
+                    set(Keys.geminiKeySealed, com.hos.app.core.backup.KeystoreBox.seal(trimmed))
+                    set(Keys.geminiOn, true)
+                    trimmed.fill(' '); it.fill(' ')
+                }
+            },
+            onDismiss = { if (dialog == "geminiKey") dialog = null },
+        )
+        "autoPw" -> PasswordDialog(
+            "Protect auto-backups", "Daily files will need this password to restore. A forgotten password can't be recovered.", "Save",
+            confirmTwice = true, allowBlank = false,
+            onConfirm = { pw -> pw?.let { set(Keys.backupPasswordSealed, com.hos.app.core.backup.KeystoreBox.seal(it)); it.fill(' ') } },
+            onDismiss = { if (dialog == "autoPw") dialog = null },
         )
         "exportPw" -> PasswordDialog(
             "Protect backup?", "Add a password so nobody else can read the file. Leave it empty to save without one. A forgotten password can't be recovered.",

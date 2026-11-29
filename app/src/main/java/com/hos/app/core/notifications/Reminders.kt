@@ -30,7 +30,6 @@ object Reminders {
     const val CH_BUDGET = "budget"
     const val CH_BILLS = "bills"
     const val CH_REVIEW = "review"
-    const val CH_SMS = "sms"
 
     const val ACTION_HABIT = "com.hos.app.HABIT_REMINDER"
     const val ACTION_HABIT_DONE = "com.hos.app.HABIT_DONE"
@@ -41,6 +40,11 @@ object Reminders {
     const val ACTION_DEBT = "com.hos.app.DEBT_DUE"
     const val ACTION_PLAN = "com.hos.app.PLAN_NUDGE"
     const val ACTION_MORNING = "com.hos.app.MORNING_SUMMARY"
+    const val ACTION_CHECKIN = "com.hos.app.CHECKIN_REMINDER"
+    const val ACTION_HABIT_SNOOZE = "com.hos.app.HABIT_SNOOZE"
+    const val ACTION_HABIT_SNOOZED = "com.hos.app.HABIT_SNOOZED"
+    const val ACTION_HABIT_NUDGE = "com.hos.app.HABIT_NUDGE"
+    const val ACTION_MOOD = "com.hos.app.SET_MOOD"
     const val CH_DAILY = "daily"
     const val EXTRA_ID = "id"
 
@@ -53,12 +57,14 @@ object Reminders {
     const val REVIEW_CODE = 9
     const val PLAN_CODE = 19
     const val MORNING_CODE = 29
+    const val CHECKIN_CODE = 39
+    const val HABIT_NUDGE_CODE = 49
+    private const val SNOOZE_MS = 60 * 60_000L
     fun debtCode(id: Long) = (id * 10 + 8).toInt()
-    /** Distinct per message so several suggestions can stay visible; stays clear of the id*10+n codes' last digit. */
-    fun smsCode(body: String) = body.hashCode() * 10 + 7
 
     fun ensureChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
+        nm.deleteNotificationChannel("sms") // removed SMS suggestions feature
         nm.createNotificationChannels(
             listOf(
                 NotificationChannel(CH_HABITS, "Habit reminders", NotificationManager.IMPORTANCE_DEFAULT),
@@ -66,7 +72,6 @@ object Reminders {
                 NotificationChannel(CH_BUDGET, "Budget alerts", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CH_BILLS, "Bill reminders", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CH_REVIEW, "Weekly review", NotificationManager.IMPORTANCE_LOW),
-                NotificationChannel(CH_SMS, "Records from SMS", NotificationManager.IMPORTANCE_DEFAULT),
                 NotificationChannel(CH_DAILY, "Daily plan & summary", NotificationManager.IMPORTANCE_LOW),
             ),
         )
@@ -81,14 +86,28 @@ object Reminders {
 
     private fun alarm(context: Context) = context.getSystemService(AlarmManager::class.java)
 
-    /** Next time this habit's reminder fires, or null if it has none. Bit 0 of reminderDays = Monday. */
+    /** Where and how prayer times are worked out; kept current by HosApplication from Settings. */
+    @Volatile var prayerConfig = PrayerConfig()
+
+    data class PrayerConfig(
+        val lat: Double = 23.8103, val lon: Double = 90.4125,
+        val method: com.hos.app.core.prayer.PrayerMethod = com.hos.app.core.prayer.PrayerMethod.KARACHI, val hanafi: Boolean = true,
+    ) {
+        fun minuteOf(day: java.time.LocalDate, prayer: Int): Int =
+            com.hos.app.core.prayer.PrayerTimes.minutes(day, lat, lon, ZoneId.systemDefault(), method, hanafi)[prayer.coerceIn(0, 4)]
+    }
+
+    /**
+     * Next time this habit's reminder fires, or null if it has none. Bit 0 of reminderDays = Monday.
+     * Prayer-linked habits use that day's prayer time plus their offset.
+     */
     fun nextHabitTime(h: Habit, now: LocalDateTime = LocalDateTime.now()): LocalDateTime? {
-        val minute = h.reminderMinute ?: return null
+        if (h.reminderMinute == null && h.prayer == null) return null
         if (h.isArchived || h.reminderDays and 127 == 0) return null
-        val time = LocalTime.of(minute / 60, minute % 60)
         for (i in 0..7) {
             val day = now.toLocalDate().plusDays(i.toLong())
-            val at = LocalDateTime.of(day, time)
+            val minute = (h.prayer?.let { prayerConfig.minuteOf(day, it) + h.prayerOffset } ?: h.reminderMinute!!).coerceIn(0, 24 * 60 - 1)
+            val at = LocalDateTime.of(day, LocalTime.of(minute / 60, minute % 60))
             val bit = 1 shl (day.dayOfWeek.value - 1)
             if (at.isAfter(now) && h.reminderDays and bit != 0) return at
         }
@@ -103,6 +122,13 @@ object Reminders {
         alarm(context).setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP, next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi,
         )
+    }
+
+    /** One extra reminder in an hour; separate from the habit's regular schedule. */
+    fun snoozeHabit(context: Context, id: Long) {
+        NotificationManagerCompat.from(context).cancel(habitCode(id))
+        alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + SNOOZE_MS,
+            receiverIntent(context, ACTION_HABIT_SNOOZED, id, habitCode(id) + 7))
     }
 
     fun cancelHabit(context: Context, id: Long) =
@@ -164,6 +190,31 @@ object Reminders {
         alarm(context).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), pi)
     }
 
+    /** Like [showSimple], plus buttons that each open the app somewhere ([open] values as in MainActivity.EXTRA_OPEN). */
+    @Suppress("MissingPermission")
+    fun showWithOpens(context: Context, channel: String, code: Int, title: String, text: String, open: String, buttons: List<Pair<String, String>>) {
+        if (!canPost(context)) return
+        val b = NotificationCompat.Builder(context, channel)
+            .setSmallIcon(R.drawable.ic_stat_notify).setContentTitle(title).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openApp(context, open)).setAutoCancel(true)
+        buttons.forEach { (label, target) -> b.addAction(0, label, openApp(context, target, cancel = code)) }
+        NotificationManagerCompat.from(context).notify(code, b.build())
+    }
+
+    /** Evening check-in with one-tap moods; tapping the body opens Home. */
+    @Suppress("MissingPermission")
+    fun showCheckIn(context: Context) {
+        if (!canPost(context)) return
+        val b = NotificationCompat.Builder(context, CH_DAILY)
+            .setSmallIcon(R.drawable.ic_stat_notify).setContentTitle("How was today?").setContentText("Tap a mood, or open HOS to add a note")
+            .setContentIntent(openApp(context, MainActivity.OPEN_HOME)).setAutoCancel(true)
+        listOf(2 to "🙁 Bad", 3 to "😐 Okay", 4 to "🙂 Good").forEach { (mood, label) ->
+            b.addAction(0, label, receiverIntent(context, ACTION_MOOD, mood.toLong(), CHECKIN_CODE * 10 + mood))
+        }
+        NotificationManagerCompat.from(context).notify(CHECKIN_CODE, b.build())
+    }
+
     @Suppress("MissingPermission")
     fun showSimple(context: Context, channel: String, code: Int, title: String, text: String, open: String) {
         if (!canPost(context)) return
@@ -182,9 +233,10 @@ object Reminders {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(context).areNotificationsEnabled()
 
-    private fun openApp(context: Context, open: String): PendingIntent = PendingIntent.getActivity(
-        context, open.hashCode(),
-        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN, open)
+    /** [cancel]: notification to dismiss when opened from one of its buttons (buttons don't auto-cancel). */
+    private fun openApp(context: Context, open: String, cancel: Int = 0): PendingIntent = PendingIntent.getActivity(
+        context, open.hashCode() * 31 + cancel,
+        Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN, open).putExtra(MainActivity.EXTRA_CANCEL, cancel)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         FLAGS,
     )
@@ -201,6 +253,7 @@ object Reminders {
         if (h.kind == HabitKind.YES_NO) {
             b.addAction(0, "Done", receiverIntent(context, ACTION_HABIT_DONE, h.id, habitCode(h.id) + 5))
         }
+        b.addAction(0, "Snooze 1 h", receiverIntent(context, ACTION_HABIT_SNOOZE, h.id, habitCode(h.id) + 6))
         NotificationManagerCompat.from(context).notify(habitCode(h.id), b.build())
     }
 

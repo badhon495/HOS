@@ -18,6 +18,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val STARTUP_DEFER_MS = 3_000L
@@ -36,7 +39,7 @@ class HosApplication : Application() {
     val prefs by lazy { PrefsRepository(this) }
     val money by lazy { MoneyRepository(this, database.moneyDao(), prefs) }
     val habits by lazy { HabitRepository(this, database.habitDao(), database.moneyDao()) }
-    val tasks by lazy { TaskRepository(this, database.taskDao()) }
+    val tasks by lazy { TaskRepository(this, database.taskDao(), database.moneyDao(), database.habitDao(), prefs) }
     val backup by lazy { BackupRepository(this, database) }
 
     override fun onCreate() {
@@ -49,6 +52,7 @@ class HosApplication : Application() {
             money.generateRecurring()
             // Housekeeping waits until the first screen has drawn, so it doesn't compete with startup.
             delay(STARTUP_DEFER_MS)
+            runCatching { habits.applyFreezes(com.hos.app.core.time.Dates.today()) }
             rescheduleDaily()
             money.checkBudgetAlerts()
             runAutoBackupIfDue()
@@ -57,6 +61,25 @@ class HosApplication : Application() {
         applicationScope.launch {
             delay(STARTUP_DEFER_MS)
             refreshWidgets(this@HosApplication)
+        }
+        // Prayer-time reminders follow the place and method chosen in Settings.
+        applicationScope.launch(Dispatchers.IO) {
+            prefs.settings.map { s ->
+                Reminders.PrayerConfig(s.prayerLat, s.prayerLon,
+                    runCatching { com.hos.app.core.prayer.PrayerMethod.valueOf(s.prayerMethod) }.getOrDefault(com.hos.app.core.prayer.PrayerMethod.KARACHI), s.prayerHanafi)
+            }.distinctUntilChanged().collect { cfg ->
+                val changed = Reminders.prayerConfig != cfg
+                Reminders.prayerConfig = cfg
+                if (changed) database.habitDao().prayerHabits().forEach { Reminders.scheduleHabit(this@HosApplication, it) }
+            }
+        }
+        // Auto-tracked habits follow money records: re-check after any change to records or habits.
+        applicationScope.launch(Dispatchers.IO) {
+            delay(STARTUP_DEFER_MS)
+            @OptIn(kotlinx.coroutines.FlowPreview::class)
+            database.invalidationTracker.createFlow("txn", "habit", "wallet").debounce(1_500).collect {
+                runCatching { com.hos.app.core.habits.AutoRule.sync(habits, database.moneyDao()) }
+            }
         }
     }
 
@@ -73,12 +96,29 @@ class HosApplication : Application() {
         Reminders.scheduleReview(this, s.firstDayOfWeek, s.weeklyReview)
         Reminders.scheduleDaily(this, Reminders.ACTION_PLAN, Reminders.PLAN_CODE, s.planReminderMinute, s.planReminder)
         Reminders.scheduleDaily(this, Reminders.ACTION_MORNING, Reminders.MORNING_CODE, s.morningSummaryMinute, s.morningSummary)
+        Reminders.scheduleDaily(this, Reminders.ACTION_CHECKIN, Reminders.CHECKIN_CODE, s.checkinMinute, s.checkinReminder)
+        Reminders.scheduleDaily(this, Reminders.ACTION_HABIT_NUDGE, Reminders.HABIT_NUDGE_CODE, s.habitNudgeMinute, s.habitNudge)
     }
 
     private suspend fun runAutoBackupIfDue() {
         val s = prefs.current()
         if (!s.autoBackup || System.currentTimeMillis() - s.lastBackupAt < 24 * 3_600_000L) return
-        runCatching { backup.autoBackup() }.onSuccess { prefs.set(Keys.lastBackupAt, System.currentTimeMillis()) }
+        runCatching { runAutoBackup() }.onSuccess { prefs.set(Keys.lastBackupAt, System.currentTimeMillis()) }
+    }
+
+    /** To the chosen folder when there is one (falls back to app storage if it's gone), else app storage. */
+    suspend fun runAutoBackup() {
+        val s = prefs.current()
+        if (s.backupTreeUri.isEmpty()) { backup.autoBackup(); return }
+        val password = s.backupPasswordSealed.takeIf { it.isNotEmpty() }?.let { com.hos.app.core.backup.KeystoreBox.open(it) }
+        try {
+            backup.autoBackupToTree(android.net.Uri.parse(s.backupTreeUri), password)
+        } catch (e: Exception) {
+            backup.autoBackup()
+            throw e
+        } finally {
+            password?.fill(' ')
+        }
     }
 
     private fun enableStrictMode() {

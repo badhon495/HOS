@@ -49,6 +49,7 @@ import com.hos.app.core.database.TxnType
 import com.hos.app.core.database.WalletKind
 import com.hos.app.core.database.totalOf
 import com.hos.app.core.datastore.AppSettings
+import com.hos.app.core.datastore.Feature
 import com.hos.app.core.datastore.Keys
 import com.hos.app.core.money.Money
 import com.hos.app.ui.IconAction
@@ -173,19 +174,6 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
     ) {
         // 1. The day: date + one bar for everything scheduled today
         item(key = "day") { DayHeader(vm.today, s) }
-        item(key = "quick") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 14.dp)) {
-                // Evenings plan tomorrow; until 3 pm, plan the day itself.
-                val evening = java.time.LocalTime.now().hour >= 15
-                item { HosChip(if (evening) "Plan tomorrow" else "Plan today", false, { nav.navigate(Routes.plan(if (evening) vm.today + 1 else vm.today)) }, icon = "list") }
-                item { HosChip("Search", false, { nav.navigate(Routes.SEARCH) }) }
-                item { HosChip("Week review", false, { nav.navigate(Routes.review()) }, icon = "star") }
-                item { HosChip("Year in review", false, { nav.navigate(Routes.review(LocalDate.now().year)) }, icon = "sparkles") }
-            }
-        }
-        item(key = "plan") {
-            com.hos.app.feature.plan.TodayPlanCard(app, s.settings, vm.today, { nav.navigate(Routes.plan(vm.today)) }, Modifier.padding(top = 12.dp))
-        }
         if (s.settings.focusTaskId != 0L) item(key = "focus") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -196,110 +184,141 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                 Text("Open", fontSize = 14.sp, color = c.sage, fontWeight = FontWeight.SemiBold)
             }
         }
-
-        // 2. Money: balance on the page itself, the two actions double as this month's totals
-        item(key = "money") {
-            val sd = s.settings.monthStartDay
-            val month = if (sd > 1) "since " + Dates.shortDate(com.hos.app.core.money.MoneyPeriod.start(com.hos.app.core.money.MoneyPeriod.monthOf(vm.today, sd), sd))
-                else LocalDate.ofEpochDay(vm.today).month.getDisplayName(TextStyle.FULL, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
-            // One framed block: balance on top, the two action tiles nested inside with a smaller radius.
-            Column(Modifier.padding(top = 24.dp).fillMaxWidth().clip(CardShape).background(c.card).padding(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 10.dp, bottom = 14.dp)) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(c.sageSoft), contentAlignment = Alignment.Center) {
-                        Icon(HosIcons.Wallet, null, tint = c.sage, modifier = Modifier.size(22.dp))
+        HomeCard.visible(s.settings).forEach { card ->
+            when (card) {
+                HomeCard.SHORTCUTS -> {
+                    item(key = "quick") {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 14.dp)) {
+                            // Evenings plan tomorrow; until 3 pm, plan the day itself.
+                            val evening = java.time.LocalTime.now().hour >= 15
+                            if (s.settings.on(Feature.PLAN)) item { HosChip(if (evening) "Plan tomorrow" else "Plan today", false, { nav.navigate(Routes.plan(if (evening) vm.today + 1 else vm.today)) }, icon = "list") }
+                            item { HosChip("Search", false, { nav.navigate(Routes.SEARCH) }) }
+                            item { HosChip("Week review", false, { nav.navigate(Routes.review()) }, icon = "star") }
+                            item { HosChip("Year in review", false, { nav.navigate(Routes.review(LocalDate.now().year)) }, icon = "sparkles") }
+                        }
+                }
+                }
+                HomeCard.QUICK_ADD -> item(key = "quickadd") { QuickAddBox(app, nav, Modifier.padding(top = 12.dp)) }
+                HomeCard.PLAN -> {
+                    item(key = "plan") {
+                        com.hos.app.feature.plan.TodayPlanCard(app, s.settings, vm.today, { nav.navigate(Routes.plan(vm.today)) }, Modifier.padding(top = 12.dp))
+                }
+                }
+                HomeCard.BALANCE -> {
+                    item(key = "money") {
+                        val sd = s.settings.monthStartDay
+                        val month = if (sd > 1) "since " + Dates.shortDate(com.hos.app.core.money.MoneyPeriod.start(com.hos.app.core.money.MoneyPeriod.monthOf(vm.today, sd), sd))
+                            else LocalDate.ofEpochDay(vm.today).month.getDisplayName(TextStyle.FULL, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])
+                        // One framed block: balance on top, the two action tiles nested inside with a smaller radius.
+                        Column(Modifier.padding(top = 24.dp).fillMaxWidth().clip(CardShape).background(c.card).padding(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 10.dp, top = 10.dp, bottom = 14.dp)) {
+                                Box(Modifier.size(44.dp).clip(CircleShape).background(c.sageSoft), contentAlignment = Alignment.Center) {
+                                    Icon(HosIcons.Wallet, null, tint = c.sage, modifier = Modifier.size(22.dp))
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Available balance", fontSize = 13.sp, color = c.dim)
+                                    Text(
+                                        if (s.settings.hideBalance) Money.format(0, s.settings.currencySymbol, s.settings.symbolAfter, hide = true) else s.settings.money(s.totalMinor),
+                                        style = DisplayNumberStyle.copy(fontSize = 30.sp), color = c.text, maxLines = 1,
+                                    )
+                                    if (s.savingsMinor != 0L) Text(
+                                        "+ ${if (s.settings.hideBalance) Money.format(0, s.settings.currencySymbol, s.settings.symbolAfter, hide = true) else s.settings.money(s.savingsMinor)} in savings",
+                                        fontSize = 13.sp, color = c.sage,
+                                        modifier = Modifier.clickable { nav.navigate(Routes.WALLETS) }.padding(vertical = 4.dp),
+                                    )
+                                }
+                                IconAction(
+                                    if (s.settings.hideBalance) HosIcons.EyeOff else HosIcons.Eye,
+                                    if (s.settings.hideBalance) "Show balance" else "Hide balance",
+                                    tint = c.dim,
+                                ) { vm.toggleHideBalance(!s.settings.hideBalance) }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MoneyTile("Add", HosIcons.Plus, s.settings.money(s.monthIncome), if (sd > 1) "earned $month" else "earned in $month", c.sageSoft, c.sage, Modifier.weight(1f)) {
+                                    nav.navigate(Routes.txn(type = TxnType.INCOME))
+                                }
+                                MoneyTile("Spend", HosIcons.Minus, s.settings.money(s.monthExpense), if (sd > 1) "spent $month" else "spent in $month", c.terraSoft, c.terra, Modifier.weight(1f)) {
+                                    nav.navigate(Routes.txn(type = TxnType.EXPENSE))
+                                }
+                            }
+                        }
+                }
+                }
+                HomeCard.FORECAST -> {
+                    item(key = "forecast") { ForecastCard(app, s.settings, s.totalMinor, vm.today, Modifier.padding(top = 12.dp)) }
+                }
+                HomeCard.FAVORITES -> {
+                    item(key = "favorites") { com.hos.app.feature.budget.FavoritesRow(app, s.settings, Modifier.padding(top = 12.dp)) }
+                }
+                HomeCard.RECENT -> {
+                    if (s.recent.isNotEmpty()) {
+                        item(key = "recentTitle") {
+                            SectionTitle("Recent transactions", Modifier.padding(top = 10.dp), action = "See all", onAction = { nav.navigate(Routes.BUDGET) { launchSingleTop = true } })
+                        }
+                        item(key = "recent") {
+                            Group {
+                                s.recent.forEach { row ->
+                                    Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) { TxnLine(row, s.settings) { nav.navigate(Routes.txn(id = row.txn.id)) } }
+                                }
+                            }
+                        }
+                }
+                }
+                HomeCard.CHECKIN -> {
+                    item(key = "checkin") { com.hos.app.feature.checkin.DailyCheckIn(app, vm.today, Modifier.padding(top = 16.dp), onHistory = { nav.navigate(Routes.MOODS) }) }
+                }
+                HomeCard.OVERDUE -> item(key = "overdue") { OverdueCard(app, vm.today, Modifier.padding(top = 12.dp)) { nav.navigate(Routes.TASKS) { launchSingleTop = true } } }
+                HomeCard.TASKS -> {
+                    item(key = "taskTitle") {
+                        SectionTitle("Tasks", Modifier.padding(top = 10.dp), action = "New task", onAction = { nav.navigate(Routes.taskEdit()) })
+                }
+                item(key = "tasks") {
+                    Group {
+                        if (s.topTasks.isEmpty()) {
+                            Text("Nothing due today.", color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
+                        }
+                        s.topTasks.forEachIndexed { i, row ->
+                            if (i > 0) Divider()
+                            HomeTaskRow(row, vm.today,
+                                onCheck = { vm.complete(row) { undo -> snackbar?.show("Task completed", "Undo", undo) } },
+                                onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) })
+                        }
+                        if (s.tasksLeft > s.topTasks.size) {
+                            Divider()
+                            GroupLink("${s.tasksLeft - s.topTasks.size} more today") { nav.navigate(Routes.TASKS) { launchSingleTop = true } }
+                        }
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Available balance", fontSize = 13.sp, color = c.dim)
+                }
+                }
+                HomeCard.HABITS -> {
+                    item(key = "habitTitle") {
+                        SectionTitle("Habits", Modifier.padding(top = 10.dp), action = "All habits", onAction = { nav.navigate(Routes.HABITS) { launchSingleTop = true } })
+                }
+                if (!s.hasHabits) {
+                    item(key = "habitEmpty") {
+                        EmptyState("growth", "No habits yet", "Habits live under a life goal. Start with what matters to you.", action = "Create a goal",
+                            onAction = { nav.navigate(Routes.goalEdit(thenHabit = true)) })
+                    }
+                } else {
+                    item(key = "habits") {
+                        Group {
+                            if (s.topHabits.isEmpty()) {
+                                Text("No habits due today.", color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
+                            }
+                            s.topHabits.forEachIndexed { i, st ->
+                                if (i > 0) Divider()
+                                HomeHabitRow(st, vm.today, onOpen = { nav.navigate(Routes.habitDetail(st.habit.id)) },
+                                    onToggle = { vm.toggleHabit(st.habit.id) }, onOpenEntry = { entryFor = st })
+                            }
+                        }
                         Text(
-                            if (s.settings.hideBalance) Money.format(0, s.settings.currencySymbol, s.settings.symbolAfter, hide = true) else s.settings.money(s.totalMinor),
-                            style = DisplayNumberStyle.copy(fontSize = 30.sp), color = c.text, maxLines = 1,
-                        )
-                        if (s.savingsMinor != 0L) Text(
-                            "+ ${if (s.settings.hideBalance) Money.format(0, s.settings.currencySymbol, s.settings.symbolAfter, hide = true) else s.settings.money(s.savingsMinor)} in savings",
-                            fontSize = 13.sp, color = c.sage,
-                            modifier = Modifier.clickable { nav.navigate(Routes.WALLETS) }.padding(vertical = 4.dp),
+                            "Average strength ${(s.avgScore * 100).toInt()}%" + if (s.bestStreak > 1) ", best streak ${s.bestStreak} days" else "",
+                            fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 18.dp, top = 8.dp),
                         )
                     }
-                    IconAction(
-                        if (s.settings.hideBalance) HosIcons.EyeOff else HosIcons.Eye,
-                        if (s.settings.hideBalance) "Show balance" else "Hide balance",
-                        tint = c.dim,
-                    ) { vm.toggleHideBalance(!s.settings.hideBalance) }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MoneyTile("Add", HosIcons.Plus, s.settings.money(s.monthIncome), if (sd > 1) "earned $month" else "earned in $month", c.sageSoft, c.sage, Modifier.weight(1f)) {
-                        nav.navigate(Routes.txn(type = TxnType.INCOME))
-                    }
-                    MoneyTile("Spend", HosIcons.Minus, s.settings.money(s.monthExpense), if (sd > 1) "spent $month" else "spent in $month", c.terraSoft, c.terra, Modifier.weight(1f)) {
-                        nav.navigate(Routes.txn(type = TxnType.EXPENSE))
-                    }
                 }
-            }
-        }
-        item(key = "forecast") { ForecastCard(app, s.settings, s.totalMinor, vm.today, Modifier.padding(top = 12.dp)) }
-        item(key = "favorites") { com.hos.app.feature.budget.FavoritesRow(app, s.settings, Modifier.padding(top = 12.dp)) }
-        if (s.recent.isNotEmpty()) {
-            item(key = "recentTitle") {
-                SectionTitle("Recent transactions", Modifier.padding(top = 10.dp), action = "See all", onAction = { nav.navigate(Routes.BUDGET) { launchSingleTop = true } })
-            }
-            item(key = "recent") {
-                Group {
-                    s.recent.forEach { row ->
-                        Box(Modifier.padding(horizontal = 12.dp, vertical = 2.dp)) { TxnLine(row, s.settings) { nav.navigate(Routes.txn(id = row.txn.id)) } }
-                    }
-                }
-            }
-        }
-
-        // 3. Tasks
-        item(key = "checkin") { com.hos.app.feature.checkin.DailyCheckIn(app, vm.today, Modifier.padding(top = 16.dp), onHistory = { nav.navigate(Routes.MOODS) }) }
-        item(key = "taskTitle") {
-            SectionTitle("Tasks", Modifier.padding(top = 10.dp), action = "New task", onAction = { nav.navigate(Routes.taskEdit()) })
-        }
-        item(key = "tasks") {
-            Group {
-                if (s.topTasks.isEmpty()) {
-                    Text("Nothing due today.", color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
-                }
-                s.topTasks.forEachIndexed { i, row ->
-                    if (i > 0) Divider()
-                    HomeTaskRow(row, vm.today,
-                        onCheck = { vm.complete(row) { undo -> snackbar?.show("Task completed", "Undo", undo) } },
-                        onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) })
-                }
-                if (s.tasksLeft > s.topTasks.size) {
-                    Divider()
-                    GroupLink("${s.tasksLeft - s.topTasks.size} more today") { nav.navigate(Routes.TASKS) { launchSingleTop = true } }
-                }
-            }
-        }
-
-        // 4. Habits
-        item(key = "habitTitle") {
-            SectionTitle("Habits", Modifier.padding(top = 10.dp), action = "All habits", onAction = { nav.navigate(Routes.HABITS) { launchSingleTop = true } })
-        }
-        if (!s.hasHabits) {
-            item(key = "habitEmpty") {
-                EmptyState("growth", "No habits yet", "Habits live under a life goal. Start with what matters to you.", action = "Create a goal",
-                    onAction = { nav.navigate(Routes.goalEdit(thenHabit = true)) })
-            }
-        } else {
-            item(key = "habits") {
-                Group {
-                    if (s.topHabits.isEmpty()) {
-                        Text("No habits due today.", color = c.dim, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp))
-                    }
-                    s.topHabits.forEachIndexed { i, st ->
-                        if (i > 0) Divider()
-                        HomeHabitRow(st, vm.today, onOpen = { nav.navigate(Routes.habitDetail(st.habit.id)) },
-                            onToggle = { vm.toggleHabit(st.habit.id) }, onOpenEntry = { entryFor = st })
-                    }
-                }
-                Text(
-                    "Average strength ${(s.avgScore * 100).toInt()}%" + if (s.bestStreak > 1) ", best streak ${s.bestStreak} days" else "",
-                    fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 18.dp, top = 8.dp),
-                )
             }
         }
     }

@@ -4,8 +4,15 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Opt-in (Settings > Money): suggest records from bank / mobile-money SMS. Messages are not stored. -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <!-- Only used by the optional Gemini helper (off by default; needs the user's own key). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Voice input in the quick-add box: find the phone's speech recogniser (Android 11+ package visibility). -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
+    </queries>
 
     <application
         android:name=".HosApplication"
@@ -33,14 +40,6 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <receiver
-            android:name=".core.sms.SmsReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter>
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
-            </intent-filter>
-        </receiver>
         <receiver
             android:name=".core.notifications.ReminderReceiver"
             android:exported="false" />
@@ -84,6 +83,33 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_habits" />
+        </receiver>
+        <receiver
+            android:name=".core.widgets.FavoritesWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_favorites">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_favorites" />
+        </receiver>
+        <receiver
+            android:name=".core.widgets.PlanWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_plan">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_plan" />
+        </receiver>
+        <receiver
+            android:name=".core.widgets.MoodWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_mood">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_mood" />
         </receiver>
 
         <provider

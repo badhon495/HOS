@@ -9,6 +9,8 @@ import com.hos.app.core.database.occurrenceAfter
 import com.hos.app.core.money.Money
 import com.hos.app.core.time.Dates
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import com.hos.app.core.habits.observeStats
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -25,6 +27,21 @@ class ReminderReceiver : BroadcastReceiver() {
                         val done = app.habits.isDoneToday(h, Dates.today())
                         if (settings.habitReminders && !done) Reminders.showHabit(context, h)
                         Reminders.scheduleHabit(context, h)
+                    }
+                    Reminders.ACTION_HABIT_SNOOZE -> Reminders.snoozeHabit(context, id)
+                    Reminders.ACTION_HABIT_SNOOZED -> {
+                        val h = app.database.habitDao().habit(id) ?: return@launch
+                        if (settings.habitReminders && !app.habits.isDoneToday(h, Dates.today())) Reminders.showHabit(context, h, "Snoozed reminder")
+                    }
+                    Reminders.ACTION_HABIT_NUDGE -> {
+                        if (settings.habitNudge && settings.habitReminders) {
+                            val left = app.database.habitDao().observeStats(Dates.today()).first()
+                                .filter { it.dueToday && !it.doneToday && (it.habit.reminderMinute != null || it.habit.prayer != null) }
+                            if (left.isNotEmpty()) Reminders.showSimple(context, Reminders.CH_HABITS, Reminders.HABIT_NUDGE_CODE,
+                                "${left.size} habit${if (left.size == 1) "" else "s"} still to do today",
+                                left.joinToString(", ") { it.habit.name }, MainActivity.OPEN_HABITS)
+                        }
+                        Reminders.scheduleDaily(context, Reminders.ACTION_HABIT_NUDGE, Reminders.HABIT_NUDGE_CODE, settings.habitNudgeMinute, settings.habitNudge)
                     }
                     Reminders.ACTION_HABIT_DONE -> {
                         app.habits.markDone(id, Dates.today())
@@ -58,7 +75,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         }
                     }
                     Reminders.ACTION_PLAN -> {
-                        if (settings.planReminder && settings.planDay != Dates.today() + 1) {
+                        if (settings.planReminder && settings.on(com.hos.app.core.datastore.Feature.PLAN) && settings.planDay != Dates.today() + 1) {
                             Reminders.showSimple(context, Reminders.CH_DAILY, Reminders.PLAN_CODE, "Plan tomorrow?",
                                 "Pick your top tasks and habits for tomorrow", com.hos.app.Routes.plan(Dates.today() + 1))
                         }
@@ -66,9 +83,25 @@ class ReminderReceiver : BroadcastReceiver() {
                     }
                     Reminders.ACTION_MORNING -> {
                         if (settings.morningSummary) DailySummary.text(app)?.let { (title, text) ->
-                            Reminders.showSimple(context, Reminders.CH_DAILY, Reminders.MORNING_CODE, title, text, MainActivity.OPEN_HOME)
+                            val buttons = buildList {
+                                if (settings.on(com.hos.app.core.datastore.Feature.PLAN) && settings.planDay != Dates.today()) add("Plan today" to com.hos.app.Routes.plan(Dates.today()))
+                                add("Open Home" to MainActivity.OPEN_HOME)
+                            }
+                            Reminders.showWithOpens(context, Reminders.CH_DAILY, Reminders.MORNING_CODE, title, text, MainActivity.OPEN_HOME, buttons)
                         }
                         Reminders.scheduleDaily(context, Reminders.ACTION_MORNING, Reminders.MORNING_CODE, settings.morningSummaryMinute, settings.morningSummary)
+                    }
+                    Reminders.ACTION_CHECKIN -> {
+                        val today = Dates.today()
+                        val mood = app.database.habitDao().dayNote(today)?.mood ?: 0
+                        if (settings.checkinReminder && settings.on(com.hos.app.core.datastore.Feature.CHECKIN) && mood == 0) Reminders.showCheckIn(context)
+                        Reminders.scheduleDaily(context, Reminders.ACTION_CHECKIN, Reminders.CHECKIN_CODE, settings.checkinMinute, settings.checkinReminder)
+                    }
+                    Reminders.ACTION_MOOD -> {
+                        val today = Dates.today()
+                        val dao = app.database.habitDao()
+                        dao.upsertDayNote((dao.dayNote(today) ?: com.hos.app.core.database.DayNote(today)).copy(mood = id.toInt().coerceIn(1, 5)))
+                        Reminders.cancelNotification(context, Reminders.CHECKIN_CODE)
                     }
                     Reminders.ACTION_TASK_DONE -> {
                         app.database.taskDao().task(id)?.let { app.tasks.complete(it) }

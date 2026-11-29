@@ -39,21 +39,24 @@ class BackupRoundTripTest {
                 insertWallets(listOf(Wallet(id = 1, name = "Cash", initialMinor = 5000), Wallet(id = 2, name = "Bank", currency = "USD", rateToMain = 120.5, kind = WalletKind.SAVINGS, goalMinor = 100_000, goalEpochDay = 21_000, goalId = 1)))
                 insertCategories(listOf(Category(id = 1, name = "Food", emoji = "food", type = TxnType.EXPENSE)))
                 insertTxns(listOf(
-                    Txn(id = 1, type = TxnType.EXPENSE, amountMinor = 1200, walletId = 1, categoryId = 1, title = "Tea, \"hot\"", epochMillis = 1_700_000_000_000, splitGroup = 9),
+                    Txn(id = 1, type = TxnType.EXPENSE, amountMinor = 1200, walletId = 1, categoryId = 1, title = "Tea, \"hot\"", epochMillis = 1_700_000_000_000, splitGroup = 9, goalId = 1, costTaskId = 1),
                     Txn(id = 2, type = TxnType.TRANSFER, amountMinor = 100, toAmountMinor = 1, walletId = 1, toWalletId = 2, epochMillis = 1_700_000_100_000, rewardHabitId = 1),
                 ))
                 insertGoals(listOf(LifeGoal(id = 1, title = "Health", targetEpochDay = 20_000)))
-                insertHabits(listOf(Habit(id = 1, goalId = 1, name = "Walk", reminderMinute = 480, rewardMinor = 5000, rewardFromWalletId = 1, rewardToWalletId = 2), Habit(id = 2, goalId = 1, name = "Read", afterHabitId = 1)))
-                insertEntries(listOf(HabitEntry(1, 19_000, EntryValue.YES_MANUAL, "felt good")))
+                insertHabits(listOf(Habit(id = 1, goalId = 1, name = "Walk", reminderMinute = 480, rewardMinor = 5000, rewardFromWalletId = 1, rewardToWalletId = 2), Habit(id = 2, goalId = 1, name = "Read", afterHabitId = 1, autoRule = 1, autoCategoryId = 1, autoAmountMinor = 500, timeOfDay = 1, prayer = 0, prayerOffset = 15, freezes = 2, freezeEarnedDay = 19_000)))
+                insertEntries(listOf(HabitEntry(1, 19_000, EntryValue.YES_MANUAL, "felt good", at = 1_700_000_000_000)))
                 insertDebts(listOf(Debt(id = 1, person = "Rafi", amountMinor = 50_000, iOwe = false, dueEpochDay = 19_010, createdAt = 3, paidMinor = 10_000)))
-                insertLists(listOf(TaskList(id = 1, name = "Home")))
-                insertBudgets(listOf(Budget(id = 1, name = "Food", targetMinor = 9000, startEpochDay = 19_000, rollover = true)))
+                insertLists(listOf(TaskList(id = 1, name = "Home", deadlineEpochDay = 19_100)))
+                insertBudgets(listOf(Budget(id = 1, name = "Food", targetMinor = 9000, startEpochDay = 19_000, rollover = true, goalId = 1)))
                 insertRoutines(listOf(com.hos.app.core.database.Routine(id = 1, name = "Morning", steps = "Wudu\nFajr")))
+                insertQuits(listOf(com.hos.app.core.database.Quit(id = 1, name = "Smoking", startMillis = 5, costPerDayMinor = 200, bestMillis = 9, relapses = 1, createdAt = 4)))
+                insertChallenges(listOf(com.hos.app.core.database.Challenge(id = 1, title = "30 days", habitId = 1, target = 30.0, startDay = 19_000, endDay = 19_029)))
                 insertDayNotes(listOf(com.hos.app.core.database.DayNote(19_000, 4, "good day")))
                 insertFavorites(listOf(Favorite(id = 1, type = TxnType.EXPENSE, amountMinor = 2000, walletId = 1, categoryId = 1, title = "Bus")))
                 insertTasks(listOf(
-                    Task(id = 1, title = "Clean", habitId = 1, listId = 1, dueEpochDay = 19_001, spentMinutes = 25, createdAt = 1),
+                    Task(id = 1, title = "Clean", habitId = 1, listId = 1, dueEpochDay = 19_001, spentMinutes = 25, createdAt = 1, costMinor = 300_000, costCategoryId = 1, costWalletId = 1),
                     Task(id = 2, title = "Kitchen", parentId = 1, createdAt = 2),
+                    Task(id = 3, title = "Idea", someday = true, blockedById = 1, createdAt = 3),
                 ))
             }
             val repoA = BackupRepository(context, source)

@@ -31,6 +31,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingOpen = intent?.getStringExtra(EXTRA_OPEN)
+        intent?.getIntExtra(EXTRA_CANCEL, 0)?.takeIf { it != 0 }?.let { com.hos.app.core.notifications.Reminders.cancelNotification(this, it) }
         intent?.removeExtra(EXTRA_OPEN)
         val app = application as HosApplication
         setContent {
@@ -79,10 +80,12 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingOpen = intent.getStringExtra(EXTRA_OPEN)
+        intent.getIntExtra(EXTRA_CANCEL, 0).takeIf { it != 0 }?.let { com.hos.app.core.notifications.Reminders.cancelNotification(this, it) }
     }
 
     companion object {
         const val EXTRA_OPEN = "open"
+        const val EXTRA_CANCEL = "cancelNotification"
         const val OPEN_HOME = "home"
         const val OPEN_HABITS = "habits"
         const val OPEN_TASKS = "tasks"

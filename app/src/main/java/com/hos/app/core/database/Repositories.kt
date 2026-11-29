@@ -142,6 +142,8 @@ class MoneyRepository(
     }
 }
 
+const val MAX_FREEZES = 3
+
 class HabitRepository(private val context: Context, val dao: HabitDao, private val moneyDao: MoneyDao) {
 
     suspend fun saveHabit(h: Habit): Long {
@@ -169,7 +171,7 @@ class HabitRepository(private val context: Context, val dao: HabitDao, private v
         if (e?.value == EntryValue.YES_MANUAL) {
             if (e.notes.isBlank()) dao.deleteEntry(habitId, day) else dao.upsertEntry(e.copy(value = EntryValue.UNKNOWN))
         } else {
-            dao.upsertEntry(HabitEntry(habitId, day, EntryValue.YES_MANUAL, e?.notes ?: ""))
+            dao.upsertEntry(HabitEntry(habitId, day, EntryValue.YES_MANUAL, e?.notes ?: "", at = System.currentTimeMillis()))
         }
         syncReward(habitId, day)
         nudgeStack(habitId, day)
@@ -177,16 +179,47 @@ class HabitRepository(private val context: Context, val dao: HabitDao, private v
 
     suspend fun markDone(habitId: Long, day: Long) {
         val e = dao.entry(habitId, day)
-        dao.upsertEntry(HabitEntry(habitId, day, EntryValue.YES_MANUAL, e?.notes ?: ""))
+        dao.upsertEntry(HabitEntry(habitId, day, EntryValue.YES_MANUAL, e?.notes ?: "", at = System.currentTimeMillis()))
         syncReward(habitId, day)
         nudgeStack(habitId, day)
     }
 
     suspend fun setEntry(habitId: Long, day: Long, value: Int, notes: String) {
         if (value == EntryValue.UNKNOWN && notes.isBlank()) dao.deleteEntry(habitId, day)
-        else dao.upsertEntry(HabitEntry(habitId, day, value, notes))
+        else dao.upsertEntry(HabitEntry(habitId, day, value, notes, at = System.currentTimeMillis()))
         syncReward(habitId, day)
         nudgeStack(habitId, day)
+    }
+
+    /**
+     * Streak freezes: every 7-day streak earns one (at most [MAX_FREEZES]); a missed day right after a streak of
+     * 7+ spends one and is recorded as a skip, so the streak survives. Checks the last few days (the app may not
+     * have been opened every day). Daily habits only: for "3 times a week" habits a missed day isn't a break.
+     */
+    suspend fun applyFreezes(today: Long) {
+        for (h0 in dao.activeHabits()) {
+            if (h0.freqNum != h0.freqDen) continue
+            var h = h0
+            val entries = dao.entries(h.id)
+            val stats = HabitMath.compute(h, entries, today)
+            // Earn: one per completed 7-day block of the current streak.
+            val streak = stats.currentStreak
+            if (streak >= 7 && h.freezes < MAX_FREEZES && today - h.freezeEarnedDay >= 7) {
+                h = h.copy(freezes = h.freezes + 1, freezeEarnedDay = today)
+                dao.upsertHabit(h)
+            }
+            // Spend: yesterday and the day before, oldest first, if missed with no entry at all.
+            for (day in (today - 2)..(today - 1)) {
+                if (h.freezes <= 0) break
+                if (dao.entry(h.id, day) != null) continue
+                val before = HabitMath.compute(h, dao.entries(h.id), day - 1)
+                if (before.completedAt(day - 1) && before.currentStreak >= 7) {
+                    dao.upsertEntry(HabitEntry(h.id, day, EntryValue.SKIP, "Streak freeze", at = System.currentTimeMillis()))
+                    h = h.copy(freezes = h.freezes - 1)
+                    dao.upsertHabit(h)
+                }
+            }
+        }
     }
 
     /** Habit stacking: finishing [habitId] today suggests the habits set to come after it. */
@@ -238,7 +271,13 @@ data class QuickAdd(
     val repeatEvery: Int = 1,
 )
 
-class TaskRepository(private val context: Context, val dao: TaskDao) {
+class TaskRepository(
+    private val context: Context,
+    val dao: TaskDao,
+    private val moneyDao: MoneyDao,
+    private val habitDao: HabitDao,
+    private val prefs: PrefsRepository,
+) {
 
     suspend fun save(t: Task): Long {
         val id = dao.upsertTask(t)
@@ -256,8 +295,36 @@ class TaskRepository(private val context: Context, val dao: TaskDao) {
     suspend fun complete(t: Task, now: Long = System.currentTimeMillis()): Long? {
         dao.setCompleted(t.id, now)
         Reminders.cancelTask(context, t.id)
+        recordTaskMoney(t, now)
         val next = nextOccurrence(t, Dates.dayOf(now)) ?: return null
         return save(next)
+    }
+
+    /**
+     * A task with a cost records that expense (linked to its habit's life goal); with fun money on,
+     * a completed (planned) task also moves the reward. Missing or archived wallets skip quietly.
+     */
+    private suspend fun recordTaskMoney(t: Task, now: Long) {
+        if (moneyDao.taskLinkedTxns(t.id).isNotEmpty()) return // already recorded (double tap, notification + app)
+        val cost = t.costMinor
+        if (cost != null && cost > 0) {
+            val wallet = t.costWalletId?.takeIf { moneyDao.activeWalletCount(it) > 0 }
+                ?: moneyDao.wallets().firstOrNull { !it.isArchived && it.kind == WalletKind.LIQUID }?.id
+            if (wallet != null) {
+                val goal = t.habitId?.let { habitDao.habit(it)?.goalId }
+                moneyDao.upsertTxn(Txn(type = TxnType.EXPENSE, amountMinor = cost, walletId = wallet, categoryId = t.costCategoryId,
+                    title = t.title, tags = t.tags, epochMillis = now, goalId = goal, costTaskId = t.id))
+            }
+        }
+        val s = prefs.current()
+        val planned = s.planDay == Dates.dayOf(now) && t.id in com.hos.app.core.money.BudgetMath.ids(s.planTasks)
+        if (s.funReward && s.on(com.hos.app.core.datastore.Feature.FUN_MONEY) && s.funPerTaskMinor > 0 && t.parentId == null && (!s.funOnlyPlanned || planned) &&
+            s.funFromWalletId != s.funToWalletId &&
+            moneyDao.activeWalletCount(s.funFromWalletId) > 0 && moneyDao.activeWalletCount(s.funToWalletId) > 0
+        ) {
+            moneyDao.upsertTxn(Txn(type = TxnType.TRANSFER, amountMinor = s.funPerTaskMinor, walletId = s.funFromWalletId,
+                toWalletId = s.funToWalletId, title = "Fun money · ${t.title}", tags = "fun", epochMillis = now, rewardTaskId = t.id))
+        }
     }
 
     /** Stops the running focus timer, adding the elapsed minutes (at least 1) to its task. */
@@ -277,6 +344,8 @@ class TaskRepository(private val context: Context, val dao: TaskDao) {
 
     suspend fun uncomplete(t: Task) {
         dao.setCompleted(t.id, null)
+        // Undo whatever completing it recorded (its cost and any fun money).
+        moneyDao.taskLinkedTxns(t.id).takeIf { it.isNotEmpty() }?.let { moneyDao.deleteTxns(it) }
         Reminders.scheduleTask(context, t.copy(completedAt = null))
     }
 

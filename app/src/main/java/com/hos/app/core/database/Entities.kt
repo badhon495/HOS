@@ -83,6 +83,12 @@ data class Txn(
     val splitGroup: Long? = null,
     /** Set on the transfer a habit check-in made as its savings reward. */
     val rewardHabitId: Long? = null,
+    /** Life goal this money serves (e.g. gym fee -> Health). */
+    val goalId: Long? = null,
+    /** Expense recorded by completing a task with a cost. */
+    val costTaskId: Long? = null,
+    /** "Fun money" transfer earned by completing a task. */
+    val rewardTaskId: Long? = null,
 )
 
 /** A saved record added again with one tap. */
@@ -162,6 +168,8 @@ data class Budget(
     val isArchived: Boolean = false,
     /** Repeating budgets: what was left (or overspent) last cycle is added to this cycle's limit. */
     @ColumnInfo(defaultValue = "0") val rollover: Boolean = false,
+    /** Life goal this budget serves; shown on the goal page. */
+    val goalId: Long? = null,
 )
 
 @Immutable @Serializable
@@ -244,6 +252,52 @@ data class Habit(
     val rewardToWalletId: Long? = null,
     /** Habit stacking: when that habit is done, this one is suggested next. */
     val afterHabitId: Long? = null,
+    /** Ticked automatically from money records; see [com.hos.app.core.habits.AutoRule]. */
+    val autoRule: Int? = null,
+    val autoCategoryId: Long? = null,
+    val autoAmountMinor: Long? = null,
+    /** [TimeOfDay] group for the Habits screen and its "Now" view. */
+    @ColumnInfo(defaultValue = "0") val timeOfDay: Int = TimeOfDay.ANY,
+    /** Remind at a prayer time ([com.hos.app.core.prayer.Prayer] index) plus [prayerOffset] minutes, instead of [reminderMinute]. */
+    val prayer: Int? = null,
+    @ColumnInfo(defaultValue = "0") val prayerOffset: Int = 0,
+    /** Streak freezes in hand (earned one per 7-day streak, at most 3) and the day the last one was earned. */
+    @ColumnInfo(defaultValue = "0") val freezes: Int = 0,
+    @ColumnInfo(defaultValue = "0") val freezeEarnedDay: Long = 0,
+)
+
+object TimeOfDay { const val ANY = 0; const val MORNING = 1; const val AFTERNOON = 2; const val EVENING = 3 }
+
+/** A bad habit being quit: clean since [startMillis]; a relapse starts the count again. */
+@Immutable @Serializable
+@Entity(tableName = "quit")
+data class Quit(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val startMillis: Long,
+    /** What the habit used to cost per day (minor units), for "money saved". */
+    val costPerDayMinor: Long = 0,
+    /** Longest clean run so far, in millis. */
+    val bestMillis: Long = 0,
+    val relapses: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
+object ChallengeKind { const val DAYS = 0; const val TOTAL = 1 }
+
+/** "30 days of walking" ([ChallengeKind.DAYS]) or "read 1000 pages" ([ChallengeKind.TOTAL]) for one habit between two days. */
+@Immutable @Serializable
+@Entity(tableName = "challenge")
+data class Challenge(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val habitId: Long,
+    val kind: Int = ChallengeKind.DAYS,
+    /** Days to complete, or the total (habit units) to reach. */
+    val target: Double,
+    val startDay: Long,
+    val endDay: Long,
+    val completedAt: Long? = null,
 )
 
 /** Daily check-in: mood 1 (bad) .. 5 (great), 0 = not set, plus an optional note. */
@@ -275,6 +329,8 @@ data class HabitEntry(
     /** Yes/no: [EntryValue]. Numerical: amount × 1000. */
     val value: Int,
     val notes: String = "",
+    /** When it was marked (for "usually done at"); null for older entries. */
+    val at: Long? = null,
 )
 
 // ---------- Tasks ----------
@@ -287,6 +343,8 @@ data class TaskList(
     val emoji: String = "list", // AppIcons key
     val color: Int = 0,
     val sortOrder: Int = 0,
+    /** Lists with a deadline act as projects (progress bar, days left). */
+    val deadlineEpochDay: Long? = null,
 )
 
 @Immutable @Serializable
@@ -319,6 +377,14 @@ data class Task(
     val estimateMinutes: Int? = null,
     /** Logged by the focus timer. */
     @ColumnInfo(defaultValue = "0") val spentMinutes: Int = 0,
+    /** Cost: completing the task records this expense (category / wallet optional). */
+    val costMinor: Long? = null,
+    val costCategoryId: Long? = null,
+    val costWalletId: Long? = null,
+    /** Can't start until that task is done (projects). */
+    val blockedById: Long? = null,
+    /** Parked idea: kept out of Today/Upcoming until brought in. */
+    @ColumnInfo(defaultValue = "0") val someday: Boolean = false,
     val completedAt: Long? = null,
     val position: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
@@ -357,4 +423,6 @@ data class TaskRow(
     val listName: String?,
     val subtaskCount: Int,
     val subtaskDone: Int,
+    /** Title of the unfinished task this one waits on, if any. */
+    val blockedBy: String? = null,
 )

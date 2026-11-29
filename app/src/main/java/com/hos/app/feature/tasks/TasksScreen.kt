@@ -83,7 +83,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class TaskView(val label: String) { TODAY("Today"), UPCOMING("Upcoming"), CALENDAR("Calendar"), INBOX("Inbox"), ALL("All"), DONE("Done") }
+enum class TaskView(val label: String) {
+    TODAY("Today"), UPCOMING("Upcoming"), CALENDAR("Calendar"), MATRIX("Matrix"), INBOX("Inbox"), ALL("All"), SOMEDAY("Someday"), DONE("Done")
+}
+
+/** A list with a deadline shown as a project: progress, days left and the next task that can be done. */
+data class ProjectInfo(val done: Int, val total: Int, val deadline: Long?, val next: TaskRow?)
 
 /** A view is either a smart view or a user list. */
 data class TaskFilter(val view: TaskView? = TaskView.TODAY, val listId: Long? = null, val query: String = "")
@@ -95,6 +100,9 @@ data class TasksUiState(
     val sections: List<Pair<String, List<TaskRow>>> = emptyList(),
     val lists: List<TaskList> = emptyList(),
     val todayCount: Int = 0,
+    /** Open tasks due before today (for the roll-over card). */
+    val overdue: List<TaskRow> = emptyList(),
+    val project: ProjectInfo? = null,
 )
 
 class TasksViewModel(private val app: HosApplication) : ViewModel() {
@@ -104,13 +112,25 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
     /** Day picked in the calendar view; quick add uses it as the due date there. */
     var calendarDay by androidx.compose.runtime.mutableLongStateOf(today)
 
-    val state = combine(filter, dao.observeOpen(), dao.observeCompleted(), dao.observeLists()) { f, open, done, lists ->
+    val state = combine(filter, dao.observeOpen(), dao.observeCompleted(), dao.observeLists(), dao.observeSomeday()) { f, open, done, lists, someday ->
         val q = f.query.trim().lowercase()
         fun match(r: TaskRow) = q.isEmpty() || r.task.title.lowercase().contains(q) || r.task.notes.lowercase().contains(q) ||
             r.task.tags.lowercase().contains(q) || (r.habitName?.lowercase()?.contains(q) == true)
         val o = open.filter(::match)
+        val inList = if (f.listId != null) o.filter { it.task.listId == f.listId } else emptyList()
+        // Next up: the most pressing task in the list that isn't waiting on another.
+        val next = inList.filter { it.blockedBy == null }.minWithOrNull(compareBy({ it.task.dueEpochDay ?: Long.MAX_VALUE }, { it.task.priority }, { it.task.position }))
         val sections: List<Pair<String, List<TaskRow>>> = when {
-            f.listId != null -> listOf("" to o.filter { it.task.listId == f.listId })
+            f.listId != null -> listOf(
+                "Next up" to listOfNotNull(next),
+                "" to inList.filter { it != next && it.blockedBy == null },
+                "Waiting on other tasks" to inList.filter { it.blockedBy != null },
+            )
+            f.view == TaskView.MATRIX -> com.hos.app.core.habits.Quadrant.entries.map { quad ->
+                "${quad.title} · ${quad.hint}" to o.filter { com.hos.app.core.habits.Quadrant.of(it.task.priority, it.task.dueEpochDay, today) == quad }
+                    .sortedWith(compareBy({ it.task.dueEpochDay ?: Long.MAX_VALUE }, { it.task.priority }))
+            }
+            f.view == TaskView.SOMEDAY -> listOf("" to someday.filter(::match))
             f.view == TaskView.TODAY -> listOf(
                 "Overdue" to o.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today },
                 "Today" to o.filter { it.task.dueEpochDay == today },
@@ -122,16 +142,22 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
             f.view == TaskView.DONE -> listOf("" to done.filter(::match))
             else -> listOf("" to o)
         }.filter { it.second.isNotEmpty() }
-        TasksUiState(true, f, sections, lists, open.count { (it.task.dueEpochDay ?: Long.MAX_VALUE) <= today })
+        val project = f.listId?.let { id ->
+            val doneHere = done.count { it.task.listId == id }
+            ProjectInfo(doneHere, doneHere + open.count { it.task.listId == id }, lists.firstOrNull { it.id == id }?.deadlineEpochDay, next)
+        }
+        TasksUiState(true, f, sections, lists, open.count { (it.task.dueEpochDay ?: Long.MAX_VALUE) <= today },
+            open.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today }, project)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TasksUiState())
 
     fun quickAdd(text: String) {
         val q = TaskRepository.parseQuickAdd(text, today)
         if (q.title.isBlank()) return
         val f = filter.value
+        val someday = f.view == TaskView.SOMEDAY && q.dueEpochDay == null
         val due = q.dueEpochDay ?: when (f.view) { TaskView.TODAY -> today; TaskView.CALENDAR -> calendarDay; else -> null }
         app.applicationScope.launch { app.tasks.save(Task(title = q.title, priority = q.priority, dueEpochDay = due, dueMinute = q.dueMinute, tags = q.tags, listId = f.listId,
-            repeatUnit = q.repeatUnit, repeatEvery = q.repeatEvery)) }
+            repeatUnit = q.repeatUnit, repeatEvery = q.repeatEvery, someday = someday)) }
     }
 
     fun toggle(row: TaskRow, onUndo: (String, () -> Unit) -> Unit) = app.applicationScope.launch {
@@ -148,7 +174,18 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
         }
     }
 
-    fun reschedule(t: Task, day: Long?) = app.applicationScope.launch { app.tasks.save(t.copy(dueEpochDay = day)) }
+    /** A date brings a someday idea back into the everyday views. */
+    fun reschedule(t: Task, day: Long?) = app.applicationScope.launch { app.tasks.save(t.copy(dueEpochDay = day, someday = if (day != null) false else t.someday)) }
+
+    fun toSomeday(t: Task) = app.applicationScope.launch { app.tasks.save(t.copy(dueEpochDay = null, dueMinute = null, remindAtMillis = null, someday = true)) }
+
+    fun rollAllToToday(rows: List<TaskRow>, onUndo: (String, () -> Unit) -> Unit) = app.applicationScope.launch {
+        val before = rows.map { it.task }
+        before.forEach { app.tasks.save(it.copy(dueEpochDay = today)) }
+        onUndo("${before.size} moved to today") { app.applicationScope.launch { before.forEach { app.tasks.save(it) } } }
+    }
+
+    fun setDeadline(listId: Long, day: Long?) = app.applicationScope.launch { dao.setListDeadline(listId, day) }
 }
 
 @Composable
@@ -180,10 +217,14 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
     var searching by remember { mutableStateOf(false) }
     var rescheduleFor by remember { mutableStateOf<Task?>(null) }
     var pickDateFor by remember { mutableStateOf<Task?>(null) }
+    var reviewing by remember { mutableStateOf<List<Task>>(emptyList()) }
+    var deadlineFor by remember { mutableStateOf<Long?>(null) }
+    var pickDeadline by remember { mutableStateOf<Long?>(null) }
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ScreenHeader("Tasks", subtitle = "${s.todayCount} for today") {
-            IconAction(HosIcons.Repeat, "Routines") { nav.navigate(Routes.ROUTINES) }
+            val settings by app.prefs.settings.collectAsStateWithLifecycle(com.hos.app.core.datastore.AppSettings())
+            if (settings.on(com.hos.app.core.datastore.Feature.ROUTINES)) IconAction(HosIcons.Repeat, "Routines") { nav.navigate(Routes.ROUTINES) }
             IconAction(HosIcons.Search, "Search") { searching = !searching; if (!searching) vm.filter.value = vm.filter.value.copy(query = "") }
             IconAction(HosIcons.Plus, "New task") { nav.navigate(Routes.taskEdit()) }
         }
@@ -235,6 +276,30 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
                     )
                 }
             }
+            if (s.filter.view == TaskView.TODAY && s.filter.listId == null && s.overdue.isNotEmpty() && s.filter.query.isBlank()) item(key = "rollover") {
+                com.hos.app.ui.HosCard(Modifier.padding(top = 8.dp)) {
+                    Text("${s.overdue.size} task${if (s.overdue.size == 1) "" else "s"} from before today", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = c.text)
+                    Text("Bring them into today, or decide on each.", fontSize = 12.sp, color = c.dim)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        com.hos.app.ui.PillButton("Move all to today", { vm.rollAllToToday(s.overdue) { msg, undo -> snackbar?.show(msg, "Undo", undo) } }, style = com.hos.app.ui.PillStyle.TONAL)
+                        com.hos.app.ui.PillButton("Review", { reviewing = s.overdue.map { it.task } }, style = com.hos.app.ui.PillStyle.OUTLINE)
+                    }
+                }
+            }
+            s.project?.let { p ->
+                item(key = "project") {
+                    com.hos.app.ui.HosCard(Modifier.padding(top = 8.dp), onClick = { deadlineFor = s.filter.listId }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("${p.done} of ${p.total} done", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
+                            Text(p.deadline?.let { d ->
+                                val left = d - vm.today
+                                when { left > 1 -> "$left days left"; left == 1L -> "Due tomorrow"; left == 0L -> "Due today"; else -> "${-left} days late" }
+                            } ?: "Set a deadline", fontSize = 13.sp, color = if ((p.deadline ?: Long.MAX_VALUE) < vm.today) c.terra else c.sage)
+                        }
+                        com.hos.app.ui.ProgressBar(if (p.total == 0) 0f else p.done.toFloat() / p.total, Modifier.fillMaxWidth().padding(top = 8.dp))
+                    }
+                }
+            }
             s.sections.forEach { (title, rows) ->
                 if (title.isNotEmpty()) item(key = "h-$title") { SectionTitle(title) }
                 items(rows, key = { it.task.id }) { row ->
@@ -251,20 +316,47 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
 
     rescheduleFor?.let { t ->
         ChoiceDialog(
-            "Reschedule", listOf("Today", "Tomorrow", "Next week", "Pick a date…", "No date"), -1,
+            "Reschedule", listOf("Today", "Tomorrow", "Next week", "Pick a date…", "No date", "Someday"), -1,
             onPick = { i ->
                 when (i) {
                     0 -> vm.reschedule(t, vm.today)
                     1 -> vm.reschedule(t, vm.today + 1)
                     2 -> vm.reschedule(t, vm.today + 7)
                     3 -> pickDateFor = t
-                    else -> vm.reschedule(t, null)
+                    4 -> vm.reschedule(t, null)
+                    else -> vm.toSomeday(t)
                 }
             },
             onDismiss = { rescheduleFor = null },
         )
     }
     pickDateFor?.let { t -> DayPickerDialog(t.dueEpochDay ?: vm.today, { vm.reschedule(t, it) }, { pickDateFor = null }) }
+    // Review overdue tasks one at a time.
+    reviewing.firstOrNull()?.let { t ->
+        ChoiceDialog(
+            "${t.title} · was due ${Dates.relativeDay(t.dueEpochDay ?: vm.today)} (${reviewing.size} left)",
+            listOf("Today", "Tomorrow", "Next week", "Someday", "Delete it", "Leave as is"), -1,
+            onPick = { i ->
+                when (i) {
+                    0 -> vm.reschedule(t, vm.today)
+                    1 -> vm.reschedule(t, vm.today + 1)
+                    2 -> vm.reschedule(t, vm.today + 7)
+                    3 -> vm.toSomeday(t)
+                    4 -> app.applicationScope.launch { app.tasks.delete(t) }
+                }
+                reviewing = reviewing.drop(1)
+            },
+            onDismiss = { if (reviewing.firstOrNull() == t) reviewing = emptyList() },
+        )
+    }
+    deadlineFor?.let { id ->
+        ChoiceDialog("Project deadline", listOf("Pick a date…", "No deadline"), -1, { i ->
+            if (i == 0) pickDeadline = id else vm.setDeadline(id, null)
+        }, { deadlineFor = null })
+    }
+    pickDeadline?.let { id ->
+        DayPickerDialog(s.lists.firstOrNull { it.id == id }?.deadlineEpochDay ?: (vm.today + 14), { vm.setDeadline(id, it) }, { pickDeadline = null })
+    }
 }
 
 /** Month grid of due dates; tap a day to see and work its tasks. */
@@ -396,6 +488,8 @@ fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -
             val meta = listOfNotNull(
                 t.dueEpochDay?.let { Dates.relativeDay(it) + (t.dueMinute?.let { m -> " " + Dates.time(m) } ?: "") },
                 t.repeatUnit?.let { "↻" },
+                t.costMinor?.let { "cost " + com.hos.app.core.money.Money.format(it, "", false) },
+                row.blockedBy?.let { "⛓ waiting on $it" },
                 t.remindAtMillis?.let { "Reminder" },
                 row.habitName?.let { "◎ $it" },
                 row.listName,

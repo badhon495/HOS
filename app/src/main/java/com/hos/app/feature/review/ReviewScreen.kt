@@ -60,6 +60,7 @@ import java.time.temporal.TemporalAdjusters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 private data class HabitLine(val name: String, val color: Int, val done: Int, val score: Double, val bestRun: Int)
 
@@ -109,6 +110,9 @@ fun ReviewScreen(app: HosApplication, yearArg: Int, nav: NavController) {
             }
         }
         val r = review ?: run { item { Text("Loading…", color = c.faint, modifier = Modifier.padding(16.dp)) }; return@LazyColumn }
+        if (mode == 0 && settings.geminiOn && settings.geminiCoach && settings.geminiKeySealed.isNotEmpty()) item(key = "coach") {
+            CoachCard(app, settings, r, from.toEpochDay(), to.toEpochDay(), today)
+        }
 
         item { SectionTitle("Money") }
         item {
@@ -215,4 +219,44 @@ private fun MonthBars(values: List<Long>, color: androidx.compose.ui.graphics.Co
         "JFMAMJJASOND".forEach { Text("$it", fontSize = 10.sp, color = c.faint, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
     }
     Spacer(Modifier.height(4.dp))
+}
+
+/** ✨ Weekly coach: sends only habit names and counts, tasks done, overdue count and average mood — no money, no notes. */
+@Composable
+private fun CoachCard(app: HosApplication, settings: AppSettings, r: Review, from: Long, to: Long, today: Long) {
+    val c = HosTheme.colors
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var note by androidx.compose.runtime.remember(from) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var error by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    HosCard(Modifier.padding(top = 8.dp)) {
+        Text("✨ Coach", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        note?.let { Text(it, fontSize = 14.sp, color = c.text, modifier = Modifier.padding(top = 6.dp)) }
+        error?.let { Text(it, fontSize = 12.sp, color = c.terra, modifier = Modifier.padding(top = 6.dp)) }
+        com.hos.app.ui.PillButton(if (busy) "Thinking…" else if (note == null) "Coach me on this week" else "Ask again", {
+            if (busy) return@PillButton
+            busy = true; error = null
+            scope.launch {
+                val key = com.hos.app.core.backup.KeystoreBox.open(settings.geminiKeySealed)
+                if (key == null) error = "Gemini key couldn't be read — enter it again in Settings"
+                else {
+                    val days = (minOf(to, today + 1) - from).coerceAtLeast(1)
+                    val overdue = withContext(Dispatchers.IO) { app.database.taskDao().overdue(today).size }
+                    val moods = withContext(Dispatchers.IO) { app.database.habitDao().dayNotesBetween(from, to) }.filter { it.mood > 0 }
+                    val summary = buildString {
+                        appendLine("Week of ${Dates.shortDate(from)}, $days day(s) so far.")
+                        appendLine("Habits (days done out of $days, strength %, best run):")
+                        r.habits.forEach { appendLine("- ${it.name}: ${it.done}/$days, ${(it.score * 100).toInt()}%, best run ${it.bestRun}") }
+                        if (r.habits.isEmpty()) appendLine("- none yet")
+                        appendLine("Tasks completed: ${r.tasksDone}. Tasks overdue now: $overdue.")
+                        if (moods.isNotEmpty()) appendLine("Average mood: ${"%.1f".format(moods.map { it.mood }.average())} of 5 over ${moods.size} check-ins.")
+                    }
+                    runCatching { com.hos.app.core.ai.Gemini.coach(key, settings.geminiModel, summary) }
+                        .onSuccess { note = it }.onFailure { error = it.message ?: "Gemini didn't answer" }
+                    key.fill(' ')
+                }
+                busy = false
+            }
+        }, Modifier.padding(top = 8.dp), com.hos.app.ui.PillStyle.TONAL)
+    }
 }

@@ -116,6 +116,11 @@ interface MoneyDao {
     @Upsert suspend fun upsertFavorite(f: Favorite): Long
     @Delete suspend fun deleteFavorite(f: Favorite)
 
+    // Goal money, task cost / fun-money links
+    @Query("$TXN_ROW_SELECT WHERE t.goalId = :goalId AND t.epochMillis >= :from ORDER BY t.epochMillis DESC")
+    fun observeForGoal(goalId: Long, from: Long): Flow<List<TxnRow>>
+    @Query("SELECT id FROM txn WHERE costTaskId = :taskId OR rewardTaskId = :taskId") suspend fun taskLinkedTxns(taskId: Long): List<Long>
+
     // Habit rewards
     @Query("SELECT id FROM txn WHERE rewardHabitId = :habitId AND epochMillis >= :from AND epochMillis < :to")
     suspend fun rewardTxns(habitId: Long, from: Long, to: Long): List<Long>
@@ -152,14 +157,26 @@ interface HabitDao {
 
     @Query("SELECT * FROM habit_entry") fun observeEntries(): Flow<List<HabitEntry>>
     @Query("SELECT * FROM habit WHERE afterHabitId = :id AND isArchived = 0") suspend fun stackedAfter(id: Long): List<Habit>
+    @Query("SELECT * FROM habit WHERE autoRule IS NOT NULL AND isArchived = 0") suspend fun autoHabits(): List<Habit>
 
     // Daily check-in
     @Query("SELECT * FROM day_note WHERE epochDay = :day") fun observeDayNote(day: Long): Flow<DayNote?>
     @Query("SELECT * FROM day_note WHERE mood > 0") fun observeMoods(): Flow<List<DayNote>>
     @Upsert suspend fun upsertDayNote(n: DayNote)
+    @Query("SELECT * FROM day_note WHERE epochDay = :day") suspend fun dayNote(day: Long): DayNote?
     @Query("SELECT * FROM day_note WHERE note LIKE '%' || :q || '%' ORDER BY epochDay DESC LIMIT 30") suspend fun searchDayNotes(q: String): List<DayNote>
     @Query("SELECT * FROM day_note WHERE epochDay >= :from AND epochDay < :to") fun observeDayNotes(from: Long, to: Long): Flow<List<DayNote>>
     @Query("SELECT * FROM day_note WHERE epochDay >= :from AND epochDay < :to") suspend fun dayNotesBetween(from: Long, to: Long): List<DayNote>
+
+    // Quit trackers and challenges
+    @Query("SELECT * FROM quit ORDER BY createdAt") fun observeQuits(): Flow<List<Quit>>
+    @Upsert suspend fun upsertQuit(q: Quit): Long
+    @Delete suspend fun deleteQuit(q: Quit)
+    @Query("SELECT * FROM challenge ORDER BY completedAt IS NOT NULL, endDay") fun observeChallenges(): Flow<List<Challenge>>
+    @Upsert suspend fun upsertChallenge(c: Challenge): Long
+    @Delete suspend fun deleteChallenge(c: Challenge)
+    @Query("SELECT * FROM habit WHERE isArchived = 0") suspend fun activeHabits(): List<Habit>
+    @Query("SELECT * FROM habit WHERE isArchived = 0 AND prayer IS NOT NULL") suspend fun prayerHabits(): List<Habit>
 
     // Routines
     @Query("SELECT * FROM routine ORDER BY sortOrder, id") fun observeRoutines(): Flow<List<Routine>>
@@ -181,7 +198,8 @@ interface HabitDao {
 private const val TASK_ROW_SELECT = """
     SELECT t.*, h.name AS habitName, l.name AS listName,
       (SELECT COUNT(*) FROM task s WHERE s.parentId = t.id) AS subtaskCount,
-      (SELECT COUNT(*) FROM task s WHERE s.parentId = t.id AND s.completedAt IS NOT NULL) AS subtaskDone
+      (SELECT COUNT(*) FROM task s WHERE s.parentId = t.id AND s.completedAt IS NOT NULL) AS subtaskDone,
+      (SELECT b.title FROM task b WHERE b.id = t.blockedById AND b.completedAt IS NULL) AS blockedBy
     FROM task t
     LEFT JOIN habit h ON h.id = t.habitId
     LEFT JOIN task_list l ON l.id = t.listId
@@ -191,16 +209,27 @@ private const val TASK_ORDER = "ORDER BY t.priority, t.dueEpochDay IS NULL, t.du
 
 @Dao
 interface TaskDao {
-    @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.completedAt IS NULL $TASK_ORDER")
+    @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.completedAt IS NULL AND t.someday = 0 $TASK_ORDER")
     fun observeOpen(): Flow<List<TaskRow>>
+
+    @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.completedAt IS NULL AND t.someday = 1 ORDER BY t.createdAt DESC")
+    fun observeSomeday(): Flow<List<TaskRow>>
+    @Query("SELECT COUNT(*) FROM task WHERE parentId IS NULL AND completedAt IS NULL AND someday = 1") suspend fun somedayCount(): Int
+
+    /** Finished tasks with both an estimate and timed focus, newest first, for estimate accuracy. */
+    @Query("SELECT * FROM task WHERE completedAt IS NOT NULL AND estimateMinutes > 0 AND spentMinutes > 0 ORDER BY completedAt DESC LIMIT 30")
+    suspend fun estimateSamples(): List<Task>
+    @Query("SELECT * FROM task WHERE parentId IS NULL AND completedAt IS NULL AND someday = 0 AND dueEpochDay < :today ORDER BY dueEpochDay")
+    suspend fun overdue(today: Long): List<Task>
+    @Query("UPDATE task_list SET deadlineEpochDay = :day WHERE id = :id") suspend fun setListDeadline(id: Long, day: Long?)
 
     @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.completedAt IS NOT NULL ORDER BY t.completedAt DESC LIMIT 200")
     fun observeCompleted(): Flow<List<TaskRow>>
 
-    @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.completedAt IS NULL AND t.dueEpochDay <= :today $TASK_ORDER LIMIT :limit")
+    @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.completedAt IS NULL AND t.someday = 0 AND t.dueEpochDay <= :today $TASK_ORDER LIMIT :limit")
     fun observeTopToday(today: Long, limit: Int): Flow<List<TaskRow>>
 
-    @Query("SELECT COUNT(*) FROM task WHERE parentId IS NULL AND completedAt IS NULL AND dueEpochDay <= :today")
+    @Query("SELECT COUNT(*) FROM task WHERE parentId IS NULL AND completedAt IS NULL AND someday = 0 AND dueEpochDay <= :today")
     fun observeLeftToday(today: Long): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM task WHERE parentId IS NULL AND completedAt >= :dayStart AND completedAt < :dayEnd")
@@ -228,7 +257,7 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertLists(l: List<TaskList>)
     @Query("SELECT COUNT(*) FROM task_list") suspend fun listCount(): Int
 
-    @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.dueEpochDay >= :from AND t.dueEpochDay < :to $TASK_ORDER")
+    @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.someday = 0 AND t.dueEpochDay >= :from AND t.dueEpochDay < :to $TASK_ORDER")
     fun observeDueBetween(from: Long, to: Long): Flow<List<TaskRow>>
     @Query("SELECT COUNT(*) FROM task WHERE parentId IS NULL AND completedAt >= :from AND completedAt < :to")
     suspend fun doneBetween(from: Long, to: Long): Int
@@ -251,6 +280,12 @@ interface BackupDao {
     @Query("SELECT * FROM favorite") suspend fun favorites(): List<Favorite>
     @Query("SELECT * FROM day_note") suspend fun dayNotes(): List<DayNote>
     @Query("SELECT * FROM routine") suspend fun routines(): List<Routine>
+    @Query("SELECT * FROM quit") suspend fun quits(): List<Quit>
+    @Insert suspend fun insertQuits(x: List<Quit>)
+    @Query("DELETE FROM quit") suspend fun clearQuits()
+    @Query("SELECT * FROM challenge") suspend fun challenges(): List<Challenge>
+    @Insert suspend fun insertChallenges(x: List<Challenge>)
+    @Query("DELETE FROM challenge") suspend fun clearChallenges()
     @Insert suspend fun insertRoutines(x: List<Routine>)
     @Query("DELETE FROM routine") suspend fun clearRoutines()
     @Insert suspend fun insertDayNotes(x: List<DayNote>)

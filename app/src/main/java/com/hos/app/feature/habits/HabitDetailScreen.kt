@@ -120,8 +120,37 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
             }
         }
         item {
+            val pattern by androidx.compose.runtime.produceState<com.hos.app.core.habits.HabitPattern?>(null, stats) {
+                value = com.hos.app.core.habits.HabitInsights.pattern(stats::completedAt, stats.from, today, dao.entries(h.id))
+            }
+            val p = pattern ?: return@item
+            if (p.weekdayRates.all { it == null } && p.usualMinute == null) return@item
+            val names = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+            HosCard(Modifier.padding(top = 12.dp)) {
+                Text("Patterns", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = c.text)
+                if (p.weekdayRates.any { it != null }) {
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                        p.weekdayRates.forEachIndexed { i, r ->
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                Box(Modifier.width(18.dp).height(60.dp), contentAlignment = Alignment.BottomCenter) {
+                                    Box(Modifier.fillMaxWidth().height((60 * (r ?: 0.0)).dp.coerceAtLeast(2.dp)).clip(RoundedCornerShape(4.dp))
+                                        .background(if (i == p.best) color else if (i == p.worst) c.terra else color.copy(alpha = 0.45f)))
+                                }
+                                Text(names[i], fontSize = 10.sp, color = c.faint)
+                            }
+                        }
+                    }
+                    if (p.best != null && p.worst != null && p.best != p.worst) Text(
+                        "Strongest on ${names[p.best!!]}s (${((p.weekdayRates[p.best!!] ?: 0.0) * 100).toInt()}%), most often missed on ${names[p.worst!!]}s (${((p.weekdayRates[p.worst!!] ?: 0.0) * 100).toInt()}%).",
+                        fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                p.usualMinute?.let { Text("Usually done around ${Dates.time(it)}.", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp)) }
+            }
+        }
+        item {
             val notes by remember { app.database.habitDao().observeMoods() }.collectAsStateWithLifecycle(emptyList())
-            com.hos.app.feature.checkin.moodPattern(stats, notes)?.let { (on, off) ->
+            com.hos.app.feature.checkin.moodPattern(stats, notes)?.takeIf { settings.on(com.hos.app.core.datastore.Feature.CHECKIN) }?.let { (on, off) ->
                 HosCard(Modifier.padding(top = 12.dp)) {
                     Text("Mood", fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = c.text)
                     Text(

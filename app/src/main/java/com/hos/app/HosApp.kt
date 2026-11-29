@@ -97,7 +97,7 @@ object Routes {
     const val SETTINGS = "settings"
 
     const val TXN = "txn?id={id}&type={type}&amount={amount}&title={title}&wallet={wallet}"
-    /** [amount], [title] and [wallet] prefill a new record (e.g. from an SMS suggestion). */
+    /** [amount], [title] and [wallet] prefill a new record (e.g. from a quick-entry box). */
     fun txn(id: Long = 0, type: Int = 0, amount: Long = 0, title: String = "", wallet: Long = 0) =
         "txn?id=$id&type=$type&amount=$amount&title=${android.net.Uri.encode(title)}&wallet=$wallet"
     const val WALLETS = "wallets"
@@ -115,6 +115,8 @@ object Routes {
     fun goalDetail(id: Long) = "goal/$id"
     const val SEARCH = "search"
     const val MOODS = "moods"
+    const val GROWTH = "growth"
+    const val HOME_LAYOUT = "homeLayout"
     const val ROUTINES = "routines"
     const val PLAN = "plan/{day}"
     fun plan(day: Long) = "plan/$day"
@@ -234,6 +236,8 @@ fun HosApp(
                         HabitEditorScreen(app, it.arguments!!.getLong("id"), it.arguments!!.getLong("goalId"), back)
                     }
                     composable(Routes.SEARCH) { SearchScreen(app, nav) }
+                    composable(Routes.HOME_LAYOUT) { com.hos.app.feature.home.HomeLayoutScreen(app, back) }
+                    composable(Routes.GROWTH) { com.hos.app.feature.habits.GrowthScreen(app, back) }
                     composable(Routes.MOODS) { com.hos.app.feature.checkin.MoodCalendarScreen(app, back) }
                     composable(Routes.ROUTINES) { com.hos.app.feature.tasks.RoutinesScreen(app, back) }
                     composable(Routes.PLAN, listOf(longArg("day"))) { com.hos.app.feature.plan.PlanScreen(app, it.arguments!!.getLong("day"), back) }

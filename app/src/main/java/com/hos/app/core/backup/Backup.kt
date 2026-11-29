@@ -29,8 +29,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 // 2: wallet kind/savings goal, debts, task focus minutes. 3: favourites, splits, habit rewards, rollover.
-// 4: daily check-ins, habit stacking. 5: routines, partial debt repayments. Older files decode with defaults.
-const val BACKUP_VERSION = 5
+// 4: daily check-ins, habit stacking. 5: routines, partial debt repayments. 6: quit trackers, challenges, task/habit extras.
+// Older files decode with defaults.
+const val BACKUP_VERSION = 6
 
 @Serializable
 data class BackupFile(
@@ -51,6 +52,8 @@ data class BackupFile(
     val favorites: List<Favorite> = emptyList(),
     val dayNotes: List<DayNote> = emptyList(),
     val routines: List<Routine> = emptyList(),
+    val quits: List<com.hos.app.core.database.Quit> = emptyList(),
+    val challenges: List<com.hos.app.core.database.Challenge> = emptyList(),
 )
 
 class BackupRepository(private val context: Context, private val db: AppDatabase) {
@@ -63,7 +66,7 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
             wallets = dao.wallets(), categories = dao.categories(), txns = dao.txns(),
             recurring = dao.recurring(), budgets = dao.budgets(), goals = dao.goals(),
             habits = dao.habits(), entries = dao.entries(), lists = dao.lists(), tasks = dao.tasks(), debts = dao.debts(),
-            favorites = dao.favorites(), dayNotes = dao.dayNotes(), routines = dao.routines(),
+            favorites = dao.favorites(), dayNotes = dao.dayNotes(), routines = dao.routines(), quits = dao.quits(), challenges = dao.challenges(),
         )
     }
 
@@ -104,12 +107,14 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         dao.insertFavorites(b.favorites)
         dao.insertDayNotes(b.dayNotes)
         dao.insertRoutines(b.routines)
+        dao.insertQuits(b.quits)
+        dao.insertChallenges(b.challenges)
     }
 
     suspend fun wipe() = db.withTransaction { clearAll() }
 
     private suspend fun clearAll() {
-        dao.clearFavorites(); dao.clearDayNotes(); dao.clearRoutines(); dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
+        dao.clearFavorites(); dao.clearDayNotes(); dao.clearRoutines(); dao.clearQuits(); dao.clearChallenges(); dao.clearTasks(); dao.clearLists(); dao.clearEntries(); dao.clearHabits(); dao.clearGoals()
         dao.clearBudgets(); dao.clearRecurring(); dao.clearTxns(); dao.clearCategories(); dao.clearWallets(); dao.clearDebts()
     }
 
@@ -178,6 +183,32 @@ class BackupRepository(private val context: Context, private val db: AppDatabase
         val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "backups").apply { mkdirs() }
         File(dir, "hos-${Dates.date(Dates.today())}.json").writeText(encode(snapshot()))
         dir.listFiles { f -> f.name.startsWith("hos-") }?.sortedByDescending { it.name }?.drop(keep)?.forEach { it.delete() }
+    }
+
+    /**
+     * Daily backup into a folder the person picked (SD card, Drive, Downloads…): one file per day,
+     * newest [keep] kept. With [password] the files are encrypted like manual protected backups.
+     */
+    suspend fun autoBackupToTree(tree: Uri, password: CharArray?, keep: Int = 7) {
+        val resolver = context.contentResolver
+        val dir = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
+        val children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, android.provider.DocumentsContract.getDocumentId(dir))
+        val existing = ArrayList<Pair<String, Uri>>()
+        resolver.query(children, arrayOf(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID, android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { cur ->
+            while (cur.moveToNext()) {
+                val name = cur.getString(1) ?: continue
+                if (name.startsWith("hos-auto-")) existing += name to android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, cur.getString(0))
+            }
+        }
+        val ext = if (password != null) "hosbackup" else "json"
+        val name = "hos-auto-${Dates.date(Dates.today())}.$ext"
+        existing.filter { it.first == name }.forEach { android.provider.DocumentsContract.deleteDocument(resolver, it.second) }
+        val file = android.provider.DocumentsContract.createDocument(resolver, dir, if (password != null) "application/octet-stream" else "application/json", name)
+            ?: error("Could not create backup file")
+        val bytes = encode(snapshot()).toByteArray().let { if (password != null) BackupCrypto.encrypt(it, password) else it }
+        resolver.openOutputStream(file, "wt")?.use { it.write(bytes) } ?: error("Could not write backup file")
+        (existing.filter { it.first != name } + (name to file)).sortedByDescending { it.first }.drop(keep)
+            .forEach { runCatching { android.provider.DocumentsContract.deleteDocument(resolver, it.second) } }
     }
 
     fun autoBackupDir(): String = File(context.getExternalFilesDir(null) ?: context.filesDir, "backups").absolutePath

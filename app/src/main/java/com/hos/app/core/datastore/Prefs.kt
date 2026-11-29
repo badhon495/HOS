@@ -46,8 +46,6 @@ data class AppSettings(
     val focusStartedAt: Long = 0L,
     /** Day of month money periods start (1 = calendar months; e.g. 25 for payday). */
     val monthStartDay: Int = 1,
-    /** Suggest records from bank / mobile-money SMS. */
-    val smsSuggest: Boolean = false,
     /** Day plan: the day it is for, and the chosen task / habit ids (comma separated). */
     val planDay: Long = 0L,
     val planTasks: String = "",
@@ -56,7 +54,50 @@ data class AppSettings(
     val planReminderMinute: Int = 21 * 60,
     val morningSummary: Boolean = true,
     val morningSummaryMinute: Int = 8 * 60,
-)
+    /** Fun money: completing a task moves [funPerTaskMinor] between two wallets. */
+    val funReward: Boolean = false,
+    val funPerTaskMinor: Long = 0L,
+    val funFromWalletId: Long = 0L,
+    val funToWalletId: Long = 0L,
+    val funOnlyPlanned: Boolean = true,
+    /** Home card keys in display order, and hidden ones (comma separated); see HomeCard. */
+    val checkinReminder: Boolean = true,
+    val checkinMinute: Int = 21 * 60 + 30,
+    /** Auto-backup folder (SAF tree URI; empty = app storage) and its password sealed by [com.hos.app.core.backup.KeystoreBox]. */
+    /** Optional Gemini helper for quick add: on/off, the user's key (sealed by KeystoreBox) and model name. */
+    /** Prayer-time reminders: place, calculation method and Asr school. */
+    val prayerCity: String = "Dhaka",
+    val prayerLat: Double = 23.8103,
+    val prayerLon: Double = 90.4125,
+    val prayerMethod: String = "KARACHI",
+    val prayerHanafi: Boolean = true,
+    /** Evening nudge for habits still undone (with a reminder) at [habitNudgeMinute]. */
+    val habitNudge: Boolean = true,
+    val habitNudgeMinute: Int = 20 * 60,
+    val geminiCoach: Boolean = false,
+    val geminiOn: Boolean = false,
+    val geminiKeySealed: String = "",
+    val geminiModel: String = "",
+    val backupTreeUri: String = "",
+    val backupPasswordSealed: String = "",
+    val homeOrder: String = "",
+    val homeHidden: String = "",
+    /** Features switched off (comma separated [Feature] keys). */
+    val disabledFeatures: String = "",
+) {
+    fun on(f: Feature): Boolean = f.key !in disabledFeatures.split(',')
+}
+
+/** Optional parts of the app that can be switched off in Settings. */
+enum class Feature(val key: String, val title: String, val description: String) {
+    DEBTS("debts", "Debts", "Money lent and borrowed, friend shares in splits"),
+    FAVORITES("favorites", "Favourites", "One-tap saved records"),
+    FORECAST("forecast", "Safe to spend", "Daily amount and payday forecast on Home"),
+    CHECKIN("checkin", "Daily check-in", "Mood and a note each day, evening reminder"),
+    PLAN("plan", "Day plan", "Pick tomorrow's top tasks and habits, evening reminder"),
+    ROUTINES("routines", "Routines", "Reusable checklists in Tasks"),
+    FUN_MONEY("fun", "Fun money", "Finishing tasks moves money into a fun wallet"),
+}
 
 private val Context.dataStore by preferencesDataStore("settings")
 
@@ -86,7 +127,6 @@ object Keys {
     val focusTaskId = longPreferencesKey("focus_task_id")
     val focusStartedAt = longPreferencesKey("focus_started_at")
     val monthStartDay = intPreferencesKey("month_start_day")
-    val smsSuggest = booleanPreferencesKey("sms_suggest")
     val planDay = longPreferencesKey("plan_day")
     val planTasks = stringPreferencesKey("plan_tasks")
     val planHabits = stringPreferencesKey("plan_habits")
@@ -94,6 +134,29 @@ object Keys {
     val planReminderMinute = intPreferencesKey("plan_reminder_minute")
     val morningSummary = booleanPreferencesKey("morning_summary")
     val morningSummaryMinute = intPreferencesKey("morning_summary_minute")
+    val funReward = booleanPreferencesKey("fun_reward")
+    val funPerTaskMinor = longPreferencesKey("fun_per_task")
+    val funFromWalletId = longPreferencesKey("fun_from_wallet")
+    val funToWalletId = longPreferencesKey("fun_to_wallet")
+    val funOnlyPlanned = booleanPreferencesKey("fun_only_planned")
+    val homeOrder = stringPreferencesKey("home_order")
+    val backupTreeUri = stringPreferencesKey("backup_tree_uri")
+    val geminiOn = booleanPreferencesKey("gemini_on")
+    val geminiCoach = booleanPreferencesKey("gemini_coach")
+    val prayerCity = stringPreferencesKey("prayer_city")
+    val prayerLat = stringPreferencesKey("prayer_lat")
+    val prayerLon = stringPreferencesKey("prayer_lon")
+    val prayerMethod = stringPreferencesKey("prayer_method")
+    val prayerHanafi = booleanPreferencesKey("prayer_hanafi")
+    val habitNudge = booleanPreferencesKey("habit_nudge")
+    val habitNudgeMinute = intPreferencesKey("habit_nudge_minute")
+    val geminiKeySealed = stringPreferencesKey("gemini_key_sealed")
+    val geminiModel = stringPreferencesKey("gemini_model")
+    val backupPasswordSealed = stringPreferencesKey("backup_password_sealed")
+    val checkinReminder = booleanPreferencesKey("checkin_reminder")
+    val checkinMinute = intPreferencesKey("checkin_minute")
+    val homeHidden = stringPreferencesKey("home_hidden")
+    val disabledFeatures = stringPreferencesKey("disabled_features")
 }
 
 class PrefsRepository(private val context: Context) {
@@ -126,7 +189,6 @@ class PrefsRepository(private val context: Context) {
             focusTaskId = p[Keys.focusTaskId] ?: d.focusTaskId,
             focusStartedAt = p[Keys.focusStartedAt] ?: d.focusStartedAt,
             monthStartDay = p[Keys.monthStartDay] ?: d.monthStartDay,
-            smsSuggest = p[Keys.smsSuggest] ?: d.smsSuggest,
             planDay = p[Keys.planDay] ?: d.planDay,
             planTasks = p[Keys.planTasks] ?: d.planTasks,
             planHabits = p[Keys.planHabits] ?: d.planHabits,
@@ -134,6 +196,29 @@ class PrefsRepository(private val context: Context) {
             planReminderMinute = p[Keys.planReminderMinute] ?: d.planReminderMinute,
             morningSummary = p[Keys.morningSummary] ?: d.morningSummary,
             morningSummaryMinute = p[Keys.morningSummaryMinute] ?: d.morningSummaryMinute,
+            funReward = p[Keys.funReward] ?: d.funReward,
+            funPerTaskMinor = p[Keys.funPerTaskMinor] ?: d.funPerTaskMinor,
+            funFromWalletId = p[Keys.funFromWalletId] ?: d.funFromWalletId,
+            funToWalletId = p[Keys.funToWalletId] ?: d.funToWalletId,
+            funOnlyPlanned = p[Keys.funOnlyPlanned] ?: d.funOnlyPlanned,
+            homeOrder = p[Keys.homeOrder] ?: d.homeOrder,
+            backupTreeUri = p[Keys.backupTreeUri] ?: d.backupTreeUri,
+            geminiOn = p[Keys.geminiOn] ?: d.geminiOn,
+            geminiCoach = p[Keys.geminiCoach] ?: d.geminiCoach,
+            prayerCity = p[Keys.prayerCity] ?: d.prayerCity,
+            prayerLat = p[Keys.prayerLat]?.toDoubleOrNull() ?: d.prayerLat,
+            prayerLon = p[Keys.prayerLon]?.toDoubleOrNull() ?: d.prayerLon,
+            prayerMethod = p[Keys.prayerMethod] ?: d.prayerMethod,
+            prayerHanafi = p[Keys.prayerHanafi] ?: d.prayerHanafi,
+            habitNudge = p[Keys.habitNudge] ?: d.habitNudge,
+            habitNudgeMinute = p[Keys.habitNudgeMinute] ?: d.habitNudgeMinute,
+            geminiKeySealed = p[Keys.geminiKeySealed] ?: d.geminiKeySealed,
+            geminiModel = p[Keys.geminiModel] ?: d.geminiModel,
+            backupPasswordSealed = p[Keys.backupPasswordSealed] ?: d.backupPasswordSealed,
+            checkinReminder = p[Keys.checkinReminder] ?: d.checkinReminder,
+            checkinMinute = p[Keys.checkinMinute] ?: d.checkinMinute,
+            homeHidden = p[Keys.homeHidden] ?: d.homeHidden,
+            disabledFeatures = p[Keys.disabledFeatures] ?: d.disabledFeatures,
         )
     }.distinctUntilChanged()
 
