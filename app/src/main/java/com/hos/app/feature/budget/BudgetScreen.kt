@@ -69,6 +69,7 @@ import com.hos.app.core.datastore.AppSettings
 import com.hos.app.core.money.BudgetMath
 import com.hos.app.core.money.Cycle
 import com.hos.app.core.money.MoneyPeriod
+import com.hos.app.core.habits.observeStats
 import com.hos.app.core.money.Insight
 import com.hos.app.core.money.Insights
 import com.hos.app.core.time.Dates
@@ -101,6 +102,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -226,7 +228,9 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
                 IconAction(HosIcons.Repeat, "Subscriptions & bills") { nav.navigate(Routes.RECURRING) }
             }
         }
-        Segmented(listOf("Records", "Budgets", "Stats", "Debts"), tab, { tab = it }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        val debtsOn = s.settings.on(com.hos.app.core.datastore.Feature.DEBTS)
+        if (!debtsOn && tab == 3) tab = 0
+        Segmented(listOf("Records", "Budgets", "Stats") + if (debtsOn) listOf("Debts") else emptyList(), tab, { tab = it }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().revealWhenLoaded(s.isLoaded),
@@ -398,7 +402,7 @@ private fun LazyListScope.recordsTab(
             }
         }
     }
-    item(key = "favorites") { FavoritesRow(vm.app, s.settings, Modifier.padding(top = 10.dp)) }
+    if (s.settings.on(com.hos.app.core.datastore.Feature.FAVORITES)) item(key = "favorites") { FavoritesRow(vm.app, s.settings, Modifier.padding(top = 10.dp)) }
     item(key = "summary") {
         val c = HosTheme.colors
         fun List<TxnRow>.sumOf(type: Int) = filter { it.txn.type == type }.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() }
@@ -557,6 +561,9 @@ fun BudgetCard(p: BudgetProgress, settings: AppSettings, modifier: Modifier = Mo
     }
 }
 
+private fun pctLess(small: Long, big: Long): Int = if (big <= 0) 0 else ((big - small) * 100 / big).toInt()
+private fun pctMore(big: Long, small: Long): Int = if (small <= 0) 100 else ((big - small) * 100 / small).toInt()
+
 @Composable
 private fun insightText(i: Insight, settings: AppSettings): Triple<String, Color, String> {
     val c = HosTheme.colors
@@ -621,6 +628,43 @@ private fun LazyListScope.statsTab(s: BudgetUiState, vm: BudgetViewModel) {
                     Text(text, fontSize = 13.sp, color = c.dim)
                 }
             }
+        }
+    }
+    item(key = "patterns") {
+        val c = HosTheme.colors
+        val patterns by androidx.compose.runtime.produceState(emptyList<com.hos.app.core.insights.Pattern>(), s.records) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                val app = vm.app
+                val days = ((vm.today - 90) until vm.today).toList() // finished days only
+                val spend = app.database.moneyDao().between(Dates.startOfDay(days.first()), Dates.startOfDay(vm.today))
+                    .filter { it.txn.type == TxnType.EXPENSE }
+                    .groupBy { Dates.dayOf(it.txn.epochMillis) }
+                    .mapValues { (_, r) -> r.sumOf { (it.txn.amountMinor * it.walletRate).roundToLong() } }
+                val habits = app.database.habitDao().observeStats(vm.today).first().filter { !it.habit.isArchived }
+                    .map { st -> st.habit.name to { d: Long -> st.completedAt(d) } }
+                val moods = app.database.habitDao().dayNotesBetween(days.first(), vm.today).filter { it.mood > 0 }.associate { it.epochDay to it.mood }
+                com.hos.app.core.insights.Patterns.find(days, spend, habits, moods)
+            }
+        }
+        if (patterns.isNotEmpty()) HosCard(Modifier.padding(bottom = 12.dp)) {
+            Text("Patterns · last 90 days", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            patterns.forEach { p ->
+                val text = when (p) {
+                    is com.hos.app.core.insights.Pattern.HabitSpend -> if (p.done < p.missed)
+                        "You spend ${pctLess(p.done, p.missed)}% less on days you do ${p.habit} (${s.settings.money(p.done)} vs ${s.settings.money(p.missed)} a day)."
+                    else "You spend ${pctMore(p.done, p.missed)}% more on days you do ${p.habit} (${s.settings.money(p.done)} vs ${s.settings.money(p.missed)} a day)."
+                    is com.hos.app.core.insights.Pattern.HabitMood ->
+                        "Mood averages %.1f on days you do %s, %.1f on other days.".format(p.done, p.habit, p.missed)
+                    is com.hos.app.core.insights.Pattern.MoodSpend ->
+                        "On good-mood days you spend ${s.settings.money(p.good)} a day; on bad-mood days ${s.settings.money(p.bad)}."
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+                    IconBadge(if (p is com.hos.app.core.insights.Pattern.HabitMood) "heart" else "sparkles", c.sage, size = 30.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(text, fontSize = 13.sp, color = c.dim)
+                }
+            }
+            Text("Links in your own data, not proof of cause.", fontSize = 11.sp, color = c.faint, modifier = Modifier.padding(top = 8.dp))
         }
     }
     val expenses = s.records.filter { it.txn.type == TxnType.EXPENSE }

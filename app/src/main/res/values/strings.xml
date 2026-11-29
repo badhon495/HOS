@@ -9,4 +9,10 @@
     <string name="widget_tasks_desc">Tasks due today. Tick to complete.</string>
     <string name="widget_habits">Habits today</string>
     <string name="widget_habits_desc">Habits due today. Tap to check off.</string>
+    <string name="widget_favorites">Favourites</string>
+    <string name="widget_favorites_desc">Tap a favourite to record it</string>
+    <string name="widget_plan">Today\'s plan</string>
+    <string name="widget_plan_desc">Your planned tasks and habits for today</string>
+    <string name="widget_mood">Mood check-in</string>
+    <string name="widget_mood_desc">One tap to check in how today went</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.hos.app.feature.habits
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -140,6 +141,10 @@ fun GoalDetailScreen(app: HosApplication, id: Long, nav: NavController) {
         hs.map { it.scoreToday }, tasks.size - open.size, tasks.size,
         savings.filter { (it.wallet.goalMinor ?: 0L) > 0 }.sumOf { it.balance }, savingGoal,
     )
+    val yearStart = remember { Dates.startOfDay(java.time.LocalDate.ofEpochDay(today).withDayOfYear(1).toEpochDay()) }
+    val goalTxns by remember(id) { app.database.moneyDao().observeForGoal(id, yearStart) }.collectAsStateWithLifecycle(emptyList())
+    val budgetProgress by remember { com.hos.app.feature.budget.observeBudgetProgress(app, today) }.collectAsStateWithLifecycle(emptyList())
+    val goalBudgets = budgetProgress.filter { it.budget.goalId == id && !it.budget.isArchived }
     // Habit strength a month ago, for the trend line.
     val monthAgo = if (hs.isEmpty()) null else hs.sumOf { it.scoreAt(today - 30) } / hs.size
 
@@ -211,6 +216,56 @@ fun GoalDetailScreen(app: HosApplication, id: Long, nav: NavController) {
                     Text(settings.money(wb.balance) + (goalMinor?.let { " of " + settings.money(it) } ?: ""), fontSize = 13.sp, color = c.dim)
                     if (goalMinor != null && goalMinor > 0) ProgressBar((wb.balance.toFloat() / goalMinor).coerceIn(0f, 1f), Modifier.fillMaxWidth().padding(top = 8.dp), color)
                 }
+            }
+        }
+        if (goalTxns.isNotEmpty() || goalBudgets.isNotEmpty()) {
+            item { SectionTitle("Money") }
+            if (goalTxns.isNotEmpty()) item {
+                val spent = goalTxns.filter { it.txn.type == com.hos.app.core.database.TxnType.EXPENSE }
+                    .sumOf { kotlin.math.round(it.txn.amountMinor * it.walletRate).toLong() }
+                HosCard(Modifier.padding(bottom = 8.dp)) {
+                    Text("Invested this year", fontSize = 12.sp, color = c.dim)
+                    Text(settings.money(spent), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = color)
+                    Text("${goalTxns.size} records linked to this goal", fontSize = 12.sp, color = c.faint)
+                    goalTxns.take(5).forEach { r -> com.hos.app.feature.home.TxnLine(r, settings) { nav.navigate(Routes.txn(id = r.txn.id)) } }
+                }
+            }
+            items(goalBudgets, key = { "b${it.budget.id}" }) { p ->
+                com.hos.app.feature.budget.BudgetCard(p, settings, Modifier.padding(bottom = 8.dp)) { nav.navigate(Routes.budgetDetail(p.budget.id)) }
+            }
+        }
+        item(key = "timeline") {
+            val notes by remember { app.database.habitDao().observeDayNotes(today - 60, today + 1) }.collectAsStateWithLifecycle(emptyList())
+            var showAll by remember { mutableStateOf(false) }
+            val timeline = remember(hs, tasks, goalTxns, notes) {
+                com.hos.app.core.insights.GoalTimeline.build(
+                    (today - 60)..today,
+                    hs.map { st -> st.habit.name to { d: Long -> st.completedAt(d) } },
+                    tasks.mapNotNull { r -> r.task.completedAt?.let { r.task.title to Dates.dayOf(it) } },
+                    goalTxns.map { r ->
+                        val v = kotlin.math.round(r.txn.amountMinor * r.walletRate).toLong()
+                        Triple(r.txn.title.ifBlank { r.catName ?: "Record" }, if (r.txn.type == com.hos.app.core.database.TxnType.INCOME) v else -v, Dates.dayOf(r.txn.epochMillis))
+                    },
+                    notes.associate { it.epochDay to it.note },
+                )
+            }
+            if (timeline.isNotEmpty()) Column {
+                SectionTitle("Timeline · 60 days")
+                (if (showAll) timeline else timeline.take(7)).forEach { d ->
+                    HosCard(Modifier.padding(bottom = 8.dp)) {
+                        Text(Dates.relativeDay(d.day), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                        if (d.habits.isNotEmpty()) Text("✓ " + d.habits.joinToString(", "), fontSize = 13.sp, color = color, modifier = Modifier.padding(top = 4.dp))
+                        d.tasks.forEach { Text("☑ $it", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 2.dp)) }
+                        d.money.forEach { (title, amount) ->
+                            Text("${settings.money(amount, signed = true)} · $title", fontSize = 13.sp, color = if (amount < 0) c.terra else c.sage, modifier = Modifier.padding(top = 2.dp))
+                        }
+                        d.note?.let { Text("“$it”", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(top = 4.dp)) }
+                    }
+                }
+                if (timeline.size > 7) Text(
+                    if (showAll) "Show less" else "Show all ${timeline.size} days", fontSize = 13.sp, color = c.sage,
+                    modifier = Modifier.clickable { showAll = !showAll }.padding(8.dp),
+                )
             }
         }
         item { SectionTitle("Open tasks") }

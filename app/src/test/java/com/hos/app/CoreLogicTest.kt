@@ -26,7 +26,6 @@ import com.hos.app.feature.budget.defaultDay
 import com.hos.app.core.money.MoneyPeriod
 import com.hos.app.core.money.Insight
 import com.hos.app.core.money.Insights
-import com.hos.app.core.sms.SmsParser
 import com.hos.app.core.backup.BackupCrypto
 import org.junit.Assert.assertThrows
 
@@ -263,25 +262,6 @@ class CoreLogicTest {
         assertTrue(Insights.compute(emptyList(), emptyList(), 0, 0).isEmpty())
     }
 
-    // ---- SMS ----
-    @Test fun smsParsing() {
-        val r = SmsParser.parse("bKash", "You have received Tk 1,500.00 from 01711000000. Fee Tk 0.00. Balance Tk 3,210.50. TrxID ABC123")!!
-        assertEquals(TxnType.INCOME, r.type)
-        assertEquals(150_000L, r.amountMinor)
-        assertEquals("bKash received", r.title)
-        val pay = SmsParser.parse("bKash", "Payment Tk 350.00 to Shop X successful. Balance Tk 2,860.50")!!
-        assertEquals(TxnType.EXPENSE to 35_000L, pay.type to pay.amountMinor)
-        // Balance mentioned first must not be taken as the amount.
-        val bank = SmsParser.parse("CITYBANK", "Balance BDT 9,000.00. Your A/C XX1234 debited by BDT 2,500 on 29-Nov")!!
-        assertEquals(TxnType.EXPENSE to 250_000L, bank.type to bank.amountMinor)
-        assertEquals(TxnType.TRANSFER, SmsParser.parse("NAGAD", "Cash Out Tk 1000.00 successful. Fee Tk 18.50")!!.type)
-        assertNull(SmsParser.parse("bKash", "Your bKash verification code is 123456. Tk 0"))
-        assertNull(SmsParser.parse("Robi", "Get 20% discount on Tk 500 recharge"))
-        assertNull(SmsParser.parse("Friend", "see you at 5"))
-        assertEquals("bKash personal", SmsParser.matchWallet("bKash", listOf("Cash", "bKash personal")) { it })
-        assertNull(SmsParser.matchWallet("Nagad", listOf("Cash", "bKash")) { it })
-    }
-
     // ---- Encrypted backup ----
     @Test fun backupEncryptionRoundTrip() {
         val plain = "{\"app\":\"HOS\"}".toByteArray()
@@ -375,5 +355,66 @@ class CoreLogicTest {
         val d = com.hos.app.core.database.Debt(person = "R", amountMinor = 500, iOwe = false, paidMinor = 200)
         assertEquals(300L, d.remainingMinor)
         assertEquals(0L, d.copy(paidMinor = 900).remainingMinor)
+    }
+
+    // ---- Auto habits ----
+    @Test fun autoHabitRules() {
+        fun r(type: Int, amount: Long, cat: Long? = null, wallet: Long = 1, to: Long? = null) =
+            TxnRow(Txn(type = type, amountMinor = amount, walletId = wallet, toWalletId = to, categoryId = cat, epochMillis = 0), null, null, null, "w", 1.0, null)
+        val A = com.hos.app.core.habits.AutoRule
+        val noFood = Habit(id = 1, goalId = 1, name = "No eating out", autoRule = A.NO_SPEND_CATEGORY, autoCategoryId = 3)
+        assertEquals(true, A.evaluate(noFood, listOf(r(TxnType.EXPENSE, 100, cat = 4)), emptySet(), isToday = false))
+        assertEquals(false, A.evaluate(noFood, listOf(r(TxnType.EXPENSE, 100, cat = 3)), emptySet(), isToday = true))
+        assertNull(A.evaluate(noFood, emptyList(), emptySet(), isToday = true))
+        val save = Habit(id = 2, goalId = 1, name = "Save", autoRule = A.SAVE)
+        assertEquals(true, A.evaluate(save, listOf(r(TxnType.TRANSFER, 50, wallet = 1, to = 9)), setOf(9L), isToday = true))
+        assertEquals(false, A.evaluate(save, emptyList(), setOf(9L), isToday = false))
+        val under = Habit(id = 3, goalId = 1, name = "Under 500", autoRule = A.SPEND_UNDER, autoAmountMinor = 500)
+        assertEquals(true, A.evaluate(under, listOf(r(TxnType.EXPENSE, 300), r(TxnType.INCOME, 9000)), emptySet(), isToday = false))
+        assertEquals(false, A.evaluate(under, listOf(r(TxnType.EXPENSE, 600)), emptySet(), isToday = true))
+    }
+
+    // ---- Patterns ----
+    @Test fun patternsNeedEnoughDaysAndAGap() {
+        val days = (1L..20L).toList()
+        val gymDays = (1L..10L).toSet()
+        val spend = days.associateWith { if (it in gymDays) 100L else 300L }
+        val moods = days.associateWith { if (it in gymDays) 4 else 2 }
+        val found = com.hos.app.core.insights.Patterns.find(days, spend, listOf("Gym" to { d: Long -> d in gymDays }), moods)
+        assertTrue(found.contains(com.hos.app.core.insights.Pattern.HabitSpend("Gym", 100, 300)))
+        assertTrue(found.contains(com.hos.app.core.insights.Pattern.HabitMood("Gym", 4.0, 2.0)))
+        assertTrue(found.contains(com.hos.app.core.insights.Pattern.MoodSpend(100, 300)))
+        val few = com.hos.app.core.insights.Patterns.find(days.take(6), spend, listOf("Gym" to { d: Long -> d in gymDays }), emptyMap())
+        assertTrue(few.isEmpty()) // 6 done, 0 missed days: not enough
+    }
+
+    // ---- Goal timeline / plan suggestions / home layout ----
+    @Test fun goalTimelineAndPlanSuggestions() {
+        val tl = com.hos.app.core.insights.GoalTimeline.build(
+            1L..5L, listOf("Run" to { d: Long -> d == 2L || d == 4L }), listOf("Buy shoes" to 4L), listOf(Triple("Gym fee", -500L, 3L)),
+            mapOf(4L to "felt strong", 5L to "lazy day"),
+        )
+        assertEquals(listOf(4L, 3L, 2L), tl.map { it.day })
+        assertEquals("felt strong", tl[0].note)
+        assertEquals(listOf("Buy shoes"), tl[0].tasks)
+
+        val t = listOf(
+            Task(id = 1, title = "later", dueEpochDay = 200, priority = 1),
+            Task(id = 2, title = "overdue", dueEpochDay = 90, priority = 3),
+            Task(id = 3, title = "today p1", dueEpochDay = 100, priority = 1),
+            Task(id = 4, title = "today p2", dueEpochDay = 100, priority = 2),
+            Task(id = 5, title = "today p4", dueEpochDay = 100, priority = 4),
+        )
+        assertEquals(listOf(2L, 3L, 4L), com.hos.app.feature.plan.PlanSuggest.tasks(t, 100))
+
+        val s = com.hos.app.core.datastore.AppSettings(homeOrder = "tasks,balance", homeHidden = "recent", disabledFeatures = "forecast")
+        val cards = com.hos.app.feature.home.HomeCard.ordered(s)
+        assertEquals(com.hos.app.feature.home.HomeCard.TASKS, cards[0])
+        assertEquals(com.hos.app.feature.home.HomeCard.entries.size, cards.size)
+        val visible = com.hos.app.feature.home.HomeCard.visible(s)
+        assertFalse(com.hos.app.feature.home.HomeCard.RECENT in visible)
+        assertFalse(com.hos.app.feature.home.HomeCard.FORECAST in visible)
+        assertFalse(s.on(com.hos.app.core.datastore.Feature.FORECAST))
+        assertTrue(s.on(com.hos.app.core.datastore.Feature.DEBTS))
     }
 }

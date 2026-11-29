@@ -166,11 +166,122 @@ class HabitsWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppW
 @OptIn(FlowPreview::class)
 suspend fun refreshWidgets(app: HosApplication) {
     combine(
-        app.database.invalidationTracker.createFlow("wallet", "txn", "task", "habit", "habit_entry"),
+        app.database.invalidationTracker.createFlow("wallet", "txn", "task", "habit", "habit_entry", "favorite", "day_note"),
         app.prefs.settings,
     ) { _, _ -> }.debounce(1_000).collect {
         BalanceWidget().updateAll(app)
         TasksWidget().updateAll(app)
         HabitsWidget().updateAll(app)
+        FavoritesWidget().updateAll(app)
+        PlanWidget().updateAll(app)
+        MoodWidget().updateAll(app)
     }
 }
+
+// ---------- Favourites ----------
+
+private val FavKey = ActionParameters.Key<Long>("fav")
+private val MoodKey = ActionParameters.Key<Int>("mood")
+
+class FavoritesWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val app = context.app
+        val data = combine(app.database.moneyDao().observeFavorites(), app.prefs.settings) { favs, s -> favs to s }
+        show(data) { (favs, s) ->
+            Title("Favourites · tap to add", context.open(MainActivity.OPEN_BUDGET))
+            if (favs.isEmpty()) Empty("Star a record in HOS to see it here")
+            LazyColumn {
+                items(favs, itemId = { it.id }) { f ->
+                    val amount = Money.format(f.amountMinor, s.currencySymbol, s.symbolAfter, hide = s.privacyMode || s.appLock)
+                    Text(
+                        "＋ ${f.title} · $amount",
+                        GlanceModifier.fillMaxWidth().padding(vertical = 6.dp).clickable(actionRunCallback<AddFavorite>(actionParametersOf(FavKey to f.id))),
+                        TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 15.sp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+class AddFavorite : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val app = context.app
+        val fav = app.database.backupDao().favorites().firstOrNull { it.id == parameters[FavKey] } ?: return
+        app.money.addFavorite(fav)
+        android.widget.Toast.makeText(context, "Added ${fav.title}", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+// ---------- Today's plan ----------
+
+class PlanWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val app = context.app
+        val today = Dates.today()
+        val data = combine(
+            app.prefs.settings, app.database.taskDao().observeOpen(), app.database.taskDao().observeCompleted(), app.database.habitDao().observeStats(today),
+        ) { s, open, done, habits ->
+            if (s.planDay != today) null else {
+                val taskIds = com.hos.app.core.money.BudgetMath.ids(s.planTasks)
+                val habitIds = com.hos.app.core.money.BudgetMath.ids(s.planHabits)
+                (open + done).filter { it.task.id in taskIds }.distinctBy { it.task.id } to habits.filter { it.habit.id in habitIds }
+            }
+        }
+        show(data) { plan ->
+            Title("Today's plan", context.open(com.hos.app.Routes.plan(today)))
+            if (plan == null || (plan.first.isEmpty() && plan.second.isEmpty())) Empty("No plan yet — tap to plan today")
+            else LazyColumn {
+                items(plan.first, itemId = { it.task.id }) { row ->
+                    CheckBox(
+                        checked = row.task.completedAt != null,
+                        onCheckedChange = actionRunCallback<CompleteTask>(actionParametersOf(IdKey to row.task.id)),
+                        text = row.task.title, modifier = GlanceModifier.fillMaxWidth(),
+                    )
+                }
+                items(plan.second, itemId = { -it.habit.id }) { h ->
+                    val action = if (h.habit.kind == HabitKind.YES_NO) actionRunCallback<ToggleHabit>(actionParametersOf(IdKey to h.habit.id))
+                    else context.open(MainActivity.OPEN_HABITS)
+                    CheckBox(checked = h.doneToday, onCheckedChange = action, text = h.habit.name, modifier = GlanceModifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+// ---------- Mood ----------
+
+class MoodWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val today = Dates.today()
+        val mood = context.app.database.habitDao().observeDayNote(today).map { it?.mood ?: 0 }
+        show(mood) { m ->
+            Title(if (m == 0) "How was today?" else "Today: ${com.hos.app.feature.checkin.MOOD_NAMES[m - 1]}", context.open(MainActivity.OPEN_HOME))
+            Spacer(GlanceModifier.height(6.dp))
+            androidx.glance.layout.Row(GlanceModifier.fillMaxWidth()) {
+                com.hos.app.feature.checkin.MOOD_FACES.forEachIndexed { i, face ->
+                    Text(
+                        face,
+                        GlanceModifier.defaultWeight().padding(vertical = 6.dp)
+                            .then(if (m == i + 1) GlanceModifier.background(GlanceTheme.colors.secondaryContainer).cornerRadius(12.dp) else GlanceModifier)
+                            .clickable(actionRunCallback<SetMood>(actionParametersOf(MoodKey to i + 1))),
+                        TextStyle(fontSize = 26.sp, textAlign = androidx.glance.text.TextAlign.Center),
+                    )
+                }
+            }
+        }
+    }
+}
+
+class SetMood : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val dao = context.app.database.habitDao()
+        val today = Dates.today()
+        val mood = parameters[MoodKey] ?: return
+        dao.upsertDayNote((dao.dayNote(today) ?: com.hos.app.core.database.DayNote(today)).copy(mood = mood))
+    }
+}
+
+class FavoritesWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = FavoritesWidget() }
+class PlanWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = PlanWidget() }
+class MoodWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget = MoodWidget() }

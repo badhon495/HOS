@@ -47,21 +47,49 @@ import kotlinx.coroutines.launch
 
 private const val MAX_PICKS = 3
 
+/** Suggested plan for [day]: overdue/due tasks by date then priority; due habits weakest first. */
+object PlanSuggest {
+    fun tasks(open: List<com.hos.app.core.database.Task>, day: Long): List<Long> =
+        open.filter { it.parentId == null && it.completedAt == null && (it.dueEpochDay ?: Long.MAX_VALUE) <= day }
+            .sortedWith(compareBy({ it.dueEpochDay }, { it.priority })).take(MAX_PICKS).map { it.id }
+
+    fun habits(stats: List<com.hos.app.core.habits.HabitStats>): List<Long> =
+        stats.filter { !it.habit.isArchived && it.dueToday && !it.doneToday }
+            .sortedWith(compareBy({ it.scoreToday }, { it.habit.priority })).take(MAX_PICKS).map { it.habit.id }
+}
+
 /** Pick up to three tasks and three habits for [day]; they lead Home that day. */
 @Composable
 fun PlanScreen(app: HosApplication, day: Long, onBack: () -> Unit) {
     val c = HosTheme.colors
     val settings by app.prefs.settings.collectAsStateWithLifecycle(AppSettings())
-    val tasks by remember { app.database.taskDao().observeOpen() }.collectAsStateWithLifecycle(emptyList())
-    val habits by remember(day) { app.database.habitDao().observeStats(day) }.collectAsStateWithLifecycle(emptyList())
+    val tasksOrNull by remember { app.database.taskDao().observeOpen() }.collectAsStateWithLifecycle(null)
+    val habitsOrNull by remember(day) { app.database.habitDao().observeStats(day) }.collectAsStateWithLifecycle(null)
+    val tasks = tasksOrNull.orEmpty()
+    val habits = habitsOrNull.orEmpty()
     var pickedTasks by remember { mutableStateOf(listOf<Long>()) }
     var pickedHabits by remember { mutableStateOf(listOf<Long>()) }
     var loaded by remember { mutableStateOf(false) }
-    LaunchedEffect(settings.planDay) {
-        if (!loaded && settings.hasSeenOnboarding != null) {
+    var suggested by remember { mutableStateOf(false) }
+    // Decide between the saved plan and suggestions only once real data has arrived.
+    val dataReady = tasksOrNull != null && habitsOrNull != null
+    LaunchedEffect(settings.planDay, dataReady) {
+        if (!loaded && dataReady && settings.hasSeenOnboarding != null) {
             if (settings.planDay == day) { pickedTasks = BudgetMath.ids(settings.planTasks).toList(); pickedHabits = BudgetMath.ids(settings.planHabits).toList() }
+            else {
+                pickedTasks = PlanSuggest.tasks(tasks.map { it.task }, day)
+                pickedHabits = PlanSuggest.habits(habits)
+                suggested = pickedTasks.isNotEmpty() || pickedHabits.isNotEmpty()
+            }
             loaded = true
         }
+    }
+    val bills by androidx.compose.runtime.produceState(emptyList<String>(), day) {
+        val m = app.database.moneyDao()
+        value = m.allRecurring().filter { it.type == com.hos.app.core.database.TxnType.EXPENSE && Dates.dayOf(it.nextMillis) == day }
+            .map { "${it.title.ifBlank { "Bill" }} · ${com.hos.app.core.money.Money.format(it.amountMinor, settings.currencySymbol, settings.symbolAfter)}" } +
+            m.openDebtsWithDue().filter { it.dueEpochDay == day }
+                .map { (if (it.iOwe) "Pay back ${it.person}" else "${it.person} owes you") + " · " + com.hos.app.core.money.Money.format(it.remainingMinor, settings.currencySymbol, settings.symbolAfter) }
     }
     fun toggle(list: List<Long>, id: Long) = if (id in list) list - id else if (list.size < MAX_PICKS) list + id else list
     // Tasks due by that day first, then the rest.
@@ -70,6 +98,15 @@ fun PlanScreen(app: HosApplication, day: Long, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ScreenHeader(if (day == Dates.today()) "Plan today" else "Plan tomorrow", subtitle = Dates.relativeDay(day) + " · pick up to 3 of each", onBack = onBack)
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            if (suggested) item {
+                Text("Suggested from overdue and due tasks and your weakest habits. Change anything.", fontSize = 12.sp, color = c.sage, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (bills.isNotEmpty()) item {
+                HosCard(Modifier.padding(top = 10.dp)) {
+                    Text("Also due ${Dates.relativeDay(day).lowercase()}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                    bills.forEach { Text(it, fontSize = 13.sp, color = c.terra, modifier = Modifier.padding(top = 4.dp)) }
+                }
+            }
             item { SectionTitle("Tasks (${pickedTasks.size}/$MAX_PICKS)") }
             if (sorted.isEmpty()) item { Text("No open tasks.", fontSize = 13.sp, color = c.faint) }
             items(sorted, key = { "t${it.task.id}" }) { row ->
