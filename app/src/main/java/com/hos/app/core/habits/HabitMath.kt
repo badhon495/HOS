@@ -44,7 +44,7 @@ class HabitStats(
     val dueToday: Boolean
         get() = when (todayRaw?.value) {
             EntryValue.SKIP -> false
-            else -> doneToday || habit.kind == HabitKind.NUMERICAL || computedAt(today) != EntryValue.YES_AUTO
+            else -> HabitMath.isScheduled(habit, today) && (doneToday || habit.kind == HabitKind.NUMERICAL || computedAt(today) != EntryValue.YES_AUTO)
         }
 
     /** Streak still alive: ends today, or yesterday when today isn't done yet. */
@@ -74,6 +74,32 @@ object HabitMath {
         else -> value / 1000.0 <= habit.targetValue
     }
 
+    /** Whether [day] is one of the habit's scheduled weekdays (epoch day 0 was a Thursday). */
+    fun isScheduled(habit: Habit, day: Long): Boolean = habit.scheduleDays and (1 shl Math.floorMod(day + 3, 7).toInt()) != 0
+
+    /** "Times per day" habits: measurable, at least N, counted in "times"; a tap adds one. */
+    fun isCounter(habit: Habit): Boolean =
+        habit.kind == HabitKind.NUMERICAL && habit.targetType == TargetType.AT_LEAST && habit.unit == COUNTER_UNIT
+    const val COUNTER_UNIT = "times"
+
+    /**
+     * "Graduate" (fade the app out, not the habit): a plain daily yes/no habit tracked 60+ days and
+     * done on 85%+ of the last 60 can move to a once-a-week check.
+     */
+    fun canGraduate(s: HabitStats): Boolean {
+        val h = s.habit
+        if (h.isArchived || h.kind != HabitKind.YES_NO || h.freqNum != 1 || h.freqDen != 1 || h.scheduleDays and 127 != 127) return false
+        if (s.from > s.today - GRADUATE_DAYS) return false
+        val done = (s.today - GRADUATE_DAYS until s.today).count { s.computedAt(it) == EntryValue.YES_MANUAL }
+        return done >= GRADUATE_DAYS * 0.85
+    }
+
+    /** Once a week from now on; a reminder, if set, fires only on today's weekday. */
+    fun graduated(h: Habit, today: Long): Habit =
+        h.copy(freqNum = 1, freqDen = 7, reminderDays = 1 shl Math.floorMod(today + 3, 7).toInt())
+
+    const val GRADUATE_DAYS = 60
+
     fun compute(habit: Habit, entries: List<HabitEntry>, today: Long): HabitStats {
         val known = entries.filter { it.value != EntryValue.UNKNOWN }.sortedByDescending { it.epochDay }
         val numerical = habit.kind == HabitKind.NUMERICAL
@@ -99,6 +125,11 @@ object HabitMath {
             }
         }
 
+        // Unscheduled days with no entry act as skips: they neither break the streak nor drag the score.
+        if (habit.scheduleDays and 127 != 127) {
+            for (i in 0 until size) if (computed[i] == EntryValue.UNKNOWN && !isScheduled(habit, from + i)) computed[i] = EntryValue.SKIP
+        }
+
         val completed = BooleanArray(size)
         if (numerical) {
             // shortcut: numeric completion uses a rolling den-day window, not Loop's calendar-aligned week/month; fine for daily targets.
@@ -107,7 +138,8 @@ object HabitMath {
                 sum += max(0, computed[i])
                 if (i - den >= 0) sum -= max(0, computed[i - den])
                 val total = sum / 1000.0
-                completed[i] = if (habit.targetType == TargetType.AT_LEAST) total >= habit.targetValue
+                completed[i] = if (computed[i] == EntryValue.SKIP) !isScheduled(habit, from + i)
+                else if (habit.targetType == TargetType.AT_LEAST) total >= habit.targetValue
                 else computed[i] >= 0 && total <= habit.targetValue
             }
         } else {
@@ -206,6 +238,13 @@ object HabitMath {
         }
         if (runEnd >= 0) out += from..runEnd
         return out
+    }
+
+    fun frequencyLabel(h: Habit): String {
+        val base = if (isCounter(h)) "${h.targetValue.toInt()} times a day" else frequencyLabel(h.freqNum, h.freqDen)
+        if (h.scheduleDays and 127 == 127) return base
+        val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").filterIndexed { i, _ -> h.scheduleDays and (1 shl i) != 0 }
+        return (if (base == "Every day") "" else "$base · ") + days.joinToString(", ")
     }
 
     fun frequencyLabel(num: Int, den: Int): String = when {

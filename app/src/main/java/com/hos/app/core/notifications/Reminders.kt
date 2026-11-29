@@ -109,7 +109,7 @@ object Reminders {
             val minute = (h.prayer?.let { prayerConfig.minuteOf(day, it) + h.prayerOffset } ?: h.reminderMinute!!).coerceIn(0, 24 * 60 - 1)
             val at = LocalDateTime.of(day, LocalTime.of(minute / 60, minute % 60))
             val bit = 1 shl (day.dayOfWeek.value - 1)
-            if (at.isAfter(now) && h.reminderDays and bit != 0) return at
+            if (at.isAfter(now) && h.reminderDays and h.scheduleDays and bit != 0) return at
         }
         return null
     }

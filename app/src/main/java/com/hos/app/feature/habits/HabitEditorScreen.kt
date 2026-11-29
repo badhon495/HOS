@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
 
 private val weekdayNames = listOf("M", "T", "W", "T", "F", "S", "S")
 
-private enum class FreqPreset(val label: String) { DAILY("Every day"), PER_WEEK("Times per week"), PER_MONTH("Times per month"), EVERY_N("Every N days"), CUSTOM("X times in Y days") }
+private enum class FreqPreset(val label: String) { DAILY("Every day"), PER_WEEK("Times per week"), PER_MONTH("Times per month"), EVERY_N("Every N days"), CUSTOM("X times in Y days"), DAYS("Specific days"), PER_DAY("Times per day") }
 
 @Composable
 fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack: () -> Unit) {
@@ -75,6 +75,8 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
             h = it
             numText = it.freqNum.toString(); denText = it.freqDen.toString()
             preset = when {
+                it.scheduleDays and 127 != 127 -> FreqPreset.DAYS
+                HabitMath.isCounter(it) && it.freqNum == 1 && it.freqDen == 1 -> FreqPreset.PER_DAY
                 it.freqNum == 1 && it.freqDen == 1 -> FreqPreset.DAILY
                 it.freqDen == 7 -> FreqPreset.PER_WEEK
                 it.freqDen == 30 -> FreqPreset.PER_MONTH
@@ -94,7 +96,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
         val n = numText.toIntOrNull()?.coerceAtLeast(1) ?: 1
         val d = denText.toIntOrNull()?.coerceAtLeast(1) ?: 1
         return when (preset) {
-            FreqPreset.DAILY -> 1 to 1
+            FreqPreset.DAILY, FreqPreset.DAYS, FreqPreset.PER_DAY -> 1 to 1
             FreqPreset.PER_WEEK -> n.coerceAtMost(7) to 7
             FreqPreset.PER_MONTH -> n.coerceAtMost(30) to 30
             FreqPreset.EVERY_N -> 1 to d
@@ -109,7 +111,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
         com.hos.app.core.habits.AutoRule.SPEND_UNDER -> (h.autoAmountMinor ?: 0) > 0
         else -> true
     }
-    val valid = h.name.isNotBlank() && h.goalId != 0L && rewardOk && autoOk && (h.kind == HabitKind.YES_NO || (targetText.toDoubleOrNull() ?: 0.0) > 0)
+    val valid = h.name.isNotBlank() && h.goalId != 0L && rewardOk && autoOk && (preset != FreqPreset.DAYS || h.scheduleDays and 127 != 0) && (h.kind == HabitKind.YES_NO || (targetText.toDoubleOrNull() ?: 0.0) > 0)
 
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
         ScreenHeader(if (id == 0L) "New habit" else "Edit habit", onBack = onBack) {
@@ -139,7 +141,14 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     FreqPreset.entries.chunked(3).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { p -> HosChip(p.label, preset == p, { preset = p }) } }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { p -> HosChip(p.label, preset == p, {
+                            preset = p
+                            // "Times per day" is a measurable habit counted in taps; the target field below sets how many.
+                            if (p == FreqPreset.PER_DAY) {
+                                h = h.copy(kind = HabitKind.NUMERICAL, targetType = TargetType.AT_LEAST, unit = HabitMath.COUNTER_UNIT)
+                                if (targetText.isBlank()) targetText = "2"
+                            }
+                        }) } }
                     }
                 }
             }
@@ -150,10 +159,18 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                     Column(Modifier.weight(1f)) { HosTextField(numText, { numText = it.filter(Char::isDigit).take(3) }, "Times", keyboardType = KeyboardType.Number) }
                     Column(Modifier.weight(1f)) { HosTextField(denText, { denText = it.filter(Char::isDigit).take(3) }, "In days", keyboardType = KeyboardType.Number) }
                 }
+                FreqPreset.DAYS -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(4.dp)) {
+                    weekdayNames.forEachIndexed { i, n ->
+                        val bit = 1 shl i
+                        HosChip(n, h.scheduleDays and bit != 0, { h = h.copy(scheduleDays = h.scheduleDays xor bit) })
+                    }
+                }
+                FreqPreset.PER_DAY -> Text("Tap the day to count one; long-press to correct.", color = c.faint, fontSize = 12.sp, modifier = Modifier.padding(4.dp))
                 else -> {}
             }
             val (fn, fd) = frequency()
-            Text(HabitMath.frequencyLabel(fn, fd), color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
+            Text(HabitMath.frequencyLabel(h.copy(freqNum = fn, freqDen = fd, scheduleDays = if (preset == FreqPreset.DAYS) h.scheduleDays else 127,
+                targetValue = targetText.toDoubleOrNull() ?: 0.0, unit = if (preset == FreqPreset.PER_DAY) HabitMath.COUNTER_UNIT else h.unit)), color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
 
             SectionTitle("Priority")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -242,7 +259,8 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
         }
         PillButton("Save", {
             val (n, d) = frequency()
-            val habit = h.copy(name = h.name.trim(), question = h.question.trim(), freqNum = n, freqDen = d, targetValue = targetText.toDoubleOrNull() ?: 0.0,
+            val habit = h.copy(name = h.name.trim(), question = h.question.trim(), freqNum = n, freqDen = d,
+                scheduleDays = if (preset == FreqPreset.DAYS) h.scheduleDays else 127, targetValue = targetText.toDoubleOrNull() ?: 0.0,
                 rewardMinor = if (rewardOn) rewardMinor else null)
             app.applicationScope.launch { app.habits.saveHabit(habit) }
             onBack()

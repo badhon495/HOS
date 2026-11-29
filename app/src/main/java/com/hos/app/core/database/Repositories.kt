@@ -167,6 +167,7 @@ class HabitRepository(private val context: Context, val dao: HabitDao, private v
 
     /** Tap on a yes/no habit: done ↔ not done. */
     suspend fun toggle(habitId: Long, day: Long) {
+        if (dao.habit(habitId)?.let(HabitMath::isCounter) == true) return increment(habitId, day)
         val e = dao.entry(habitId, day)
         if (e?.value == EntryValue.YES_MANUAL) {
             if (e.notes.isBlank()) dao.deleteEntry(habitId, day) else dao.upsertEntry(e.copy(value = EntryValue.UNKNOWN))
@@ -182,6 +183,12 @@ class HabitRepository(private val context: Context, val dao: HabitDao, private v
         dao.upsertEntry(HabitEntry(habitId, day, EntryValue.YES_MANUAL, e?.notes ?: "", at = System.currentTimeMillis()))
         syncReward(habitId, day)
         nudgeStack(habitId, day)
+    }
+
+    /** Counter habits ("3 times a day"): one more for that day. */
+    suspend fun increment(habitId: Long, day: Long) {
+        val e = dao.entry(habitId, day)
+        setEntry(habitId, day, maxOf(0, e?.value ?: 0) + 1000, e?.notes ?: "")
     }
 
     suspend fun setEntry(habitId: Long, day: Long, value: Int, notes: String) {
@@ -211,7 +218,7 @@ class HabitRepository(private val context: Context, val dao: HabitDao, private v
             // Spend: yesterday and the day before, oldest first, if missed with no entry at all.
             for (day in (today - 2)..(today - 1)) {
                 if (h.freezes <= 0) break
-                if (dao.entry(h.id, day) != null) continue
+                if (dao.entry(h.id, day) != null || !HabitMath.isScheduled(h, day)) continue
                 val before = HabitMath.compute(h, dao.entries(h.id), day - 1)
                 if (before.completedAt(day - 1) && before.currentStreak >= 7) {
                     dao.upsertEntry(HabitEntry(h.id, day, EntryValue.SKIP, "Streak freeze", at = System.currentTimeMillis()))

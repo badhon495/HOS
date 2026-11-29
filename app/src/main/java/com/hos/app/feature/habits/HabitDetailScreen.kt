@@ -73,6 +73,8 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     val settings by app.prefs.settings.collectAsStateWithLifecycle(com.hos.app.core.datastore.AppSettings())
     var entryDay by remember { mutableStateOf<Long?>(null) }
     var range by remember { mutableIntStateOf(1) }
+    // shortcut: "Not now" lasts until the screen closes; persist a dismissal if users find the card naggy.
+    var graduateDismissed by remember { mutableStateOf(false) }
 
     val stats = all?.firstOrNull { it.habit.id == id }
     LaunchedEffect(all) { if (all != null && stats == null) nav.popBackStack() }
@@ -83,7 +85,7 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
 
     LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
         item {
-            ScreenHeader(h.name, subtitle = listOfNotNull(goal?.title, HabitMath.frequencyLabel(h.freqNum, h.freqDen)).joinToString(" · "), onBack = { nav.popBackStack() }) {
+            ScreenHeader(h.name, subtitle = listOfNotNull(goal?.title, HabitMath.frequencyLabel(h)).joinToString(" · "), onBack = { nav.popBackStack() }) {
                 IconAction(HosIcons.Edit, "Edit habit") { nav.navigate(Routes.habitEdit(id = h.id)) }
             }
         }
@@ -98,6 +100,18 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
                     Big("${stats.completed.count { it }}", "total", null)
                 }
                 if (h.question.isNotBlank()) Text(h.question, color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
+            }
+        }
+
+        if (HabitMath.canGraduate(stats) && !graduateDismissed) item {
+            HosCard(Modifier.padding(top = 12.dp)) {
+                Text("This habit looks like part of you now", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                Text("Done on most days for two months. Switch to a weekly check so you rely on yourself, not the app. You can change it back in Edit.",
+                    fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+                    PillButton("Check weekly", { app.applicationScope.launch { app.habits.saveHabit(HabitMath.graduated(h, today)) } })
+                    PillButton("Not now", { graduateDismissed = true }, style = PillStyle.OUTLINE)
+                }
             }
         }
 

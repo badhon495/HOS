@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hos.app.core.database.EntryValue
 import com.hos.app.core.database.HabitKind
+import com.hos.app.core.habits.HabitMath
 import com.hos.app.core.habits.HabitStats
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.HosChip
@@ -85,7 +86,7 @@ fun CheckCell(
             .tapAndHold(
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    if (numerical) onOpenEntry() else onToggle()
+                    if (numerical && (done || !HabitMath.isCounter(stats.habit))) onOpenEntry() else onToggle()
                 },
                 onLongClick = onOpenEntry,
             )

@@ -264,6 +264,8 @@ data class Habit(
     /** Streak freezes in hand (earned one per 7-day streak, at most 3) and the day the last one was earned. */
     @ColumnInfo(defaultValue = "0") val freezes: Int = 0,
     @ColumnInfo(defaultValue = "0") val freezeEarnedDay: Long = 0,
+    /** Days the habit is due, bit 0 = Monday .. bit 6 = Sunday; other days don't count against it. 127 = every day. */
+    @ColumnInfo(defaultValue = "127") val scheduleDays: Int = 127,
 )
 
 object TimeOfDay { const val ANY = 0; const val MORNING = 1; const val AFTERNOON = 2; const val EVENING = 3 }

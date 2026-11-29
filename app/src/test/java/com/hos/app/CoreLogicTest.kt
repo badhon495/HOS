@@ -138,6 +138,39 @@ class CoreLogicTest {
         assertTrue(y.dueToday)
     }
 
+    @Test fun specificDaysSkipUnscheduledDays() {
+        // today = epoch day 20000, a Friday. Mon/Wed/Fri = bits 0, 2, 4.
+        val h = Habit(id = 1, goalId = 1, name = "run", scheduleDays = 0b10101)
+        assertTrue(HabitMath.isScheduled(h, today))
+        assertFalse(HabitMath.isScheduled(h, today - 1))
+        val s = HabitMath.compute(h, yes(0, 2, 4), today)
+        assertEquals(5, s.currentStreak) // Thu and Tue are off days, not breaks
+        val sat = HabitMath.compute(h, yes(0, 2, 4), today + 1)
+        assertFalse(sat.dueToday)
+        assertEquals(6, sat.currentStreak)
+        assertEquals("Mon, Wed, Fri", HabitMath.frequencyLabel(h))
+    }
+
+    @Test fun graduateAfter60DaysAt85Percent() {
+        val h = Habit(id = 1, goalId = 1, name = "read")
+        val most = (1..60).filter { it % 7 != 0 }.toIntArray() // 52 of the last 60
+        val s = HabitMath.compute(h, yes(*most), today)
+        assertTrue(HabitMath.canGraduate(s))
+        assertFalse(HabitMath.canGraduate(HabitMath.compute(h, yes(*(1..60).filter { it % 5 != 0 }.toIntArray()), today))) // 48
+        assertFalse(HabitMath.canGraduate(HabitMath.compute(h, yes(*(1..50).toList().toIntArray()), today))) // too new
+        val g = HabitMath.graduated(h, today)
+        assertEquals(7, g.freqDen)
+        assertEquals(1 shl 4, g.reminderDays) // today is a Friday
+    }
+
+    @Test fun timesPerDayCounter() {
+        val h = Habit(id = 1, goalId = 1, name = "water", kind = HabitKind.NUMERICAL, targetValue = 3.0, unit = HabitMath.COUNTER_UNIT)
+        assertTrue(HabitMath.isCounter(h))
+        assertFalse(HabitMath.compute(h, listOf(HabitEntry(1, today, 2000)), today).doneToday)
+        assertTrue(HabitMath.compute(h, listOf(HabitEntry(1, today, 3000)), today).doneToday)
+        assertEquals("3 times a day", HabitMath.frequencyLabel(h))
+    }
+
     @Test fun weeklyHabitFillsYesAuto() {
         val h = Habit(id = 1, goalId = 1, name = "gym", freqNum = 3, freqDen = 7)
         val s = HabitMath.compute(h, yes(2, 1, 0), today)

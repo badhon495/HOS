@@ -190,7 +190,7 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                     Column(Modifier.weight(1f)) {
                         Text(st.habit.name, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         HabitMeta(listOfNotNull(
-                            HabitMath.frequencyLabel(st.habit.freqNum, st.habit.freqDen),
+                            HabitMath.frequencyLabel(st.habit),
                             st.currentStreak.takeIf { it > 1 }?.let { "$it-day streak" },
                             st.habit.freezes.takeIf { it > 0 }?.let { "❄ $it" },
                         ).joinToString(" · "))
