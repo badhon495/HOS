@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -101,14 +103,14 @@ fun OnboardingScreen(app: HosApplication) {
                         IconBadge(goalEmoji, HosTheme.colors.sage, 80.dp)
                         Title("A life goal")
                         Body("What are you working toward? Every habit lives under a goal. You can skip this and add one later.")
-                        HosTextField(goalTitle, { goalTitle = it }, "e.g. Be healthy and strong")
+                        HosTextField(goalTitle, { goalTitle = it }, "Life goal", placeholder = "e.g. Be healthy and strong")
                         HosTextField(goalWhy, { goalWhy = it }, "Why it matters (optional)", singleLine = false)
                         IconPicker(goalEmoji) { goalEmoji = it }
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).clearAndSetSemantics { contentDescription = "Page ${pager.currentPage + 1} of 3" }, horizontalArrangement = Arrangement.Center) {
             repeat(3) { i -> Box(Modifier.padding(4.dp).size(if (i == pager.currentPage) 10.dp else 7.dp).clip(CircleShape).background(if (i == pager.currentPage) c.sage else c.track)) }
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

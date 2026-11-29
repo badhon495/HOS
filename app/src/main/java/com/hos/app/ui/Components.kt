@@ -295,12 +295,14 @@ fun HosTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     supporting: String? = null,
     password: Boolean = false,
+    placeholder: String? = null,
 ) {
     val c = HosTheme.colors
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it, color = c.dim) } },
         singleLine = singleLine,
         minLines = if (singleLine) 1 else 2,
         shape = RoundedCornerShape(18.dp),

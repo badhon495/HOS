@@ -169,7 +169,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
     var entryFor by remember { mutableStateOf<HabitStats?>(null) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(c.bg).revealWhenLoaded(s.isLoaded),
+        modifier = Modifier.fillMaxSize().background(c.bg).statusBarsPadding().revealWhenLoaded(s.isLoaded), // content scrolls under bg, not the clock
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
     ) {
         // 1. The day: date + one bar for everything scheduled today
@@ -194,7 +194,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
                             if (s.settings.on(Feature.PLAN)) item { HosChip(if (evening) "Plan tomorrow" else "Plan today", false, { nav.navigate(Routes.plan(if (evening) vm.today + 1 else vm.today)) }, icon = "list") }
                             item { HosChip("Search", false, { nav.navigate(Routes.SEARCH) }) }
                             item { HosChip("Week review", false, { nav.navigate(Routes.review()) }, icon = "star") }
-                            item { HosChip("Year in review", false, { nav.navigate(Routes.review(LocalDate.now().year)) }, icon = "sparkles") }
+                            item { HosChip("Year in review", false, { nav.navigate(Routes.review(LocalDate.now().year)) }, icon = "calendar") }
                         }
                 }
                 }
@@ -334,7 +334,7 @@ private fun DayHeader(today: Long, s: HomeUiState) {
     val date = LocalDate.ofEpochDay(today)
     val done = s.tasksDone + s.habitsDone
     val total = done + s.tasksLeft + (s.habitsDue - s.habitsDone)
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.statusBarsPadding().padding(start = 4.dp, end = 4.dp, top = 20.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 20.dp)) {
         Column(Modifier.weight(1f)) {
             Text(date.dayOfWeek.getDisplayName(TextStyle.FULL, androidx.compose.ui.platform.LocalConfiguration.current.locales[0]), fontSize = 15.sp, color = c.dim)
             Text(
@@ -350,9 +350,11 @@ private fun DayHeader(today: Long, s: HomeUiState) {
                 fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp),
             )
         }
+        if (total > 0) {
         Spacer(Modifier.width(12.dp))
-        ProgressRing(if (total == 0) 0f else done / total.toFloat(), size = 76.dp, stroke = 7.dp, label = "$done of $total done today") {
+        ProgressRing(done / total.toFloat(), size = 76.dp, stroke = 7.dp, label = "$done of $total done today") {
             Text("$done/$total", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        }
         }
     }
 }
@@ -373,7 +375,7 @@ private fun MoneyTile(action: String, icon: ImageVector, amount: String, caption
         }
         Spacer(Modifier.height(18.dp))
         Text(amount, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(caption, fontSize = 12.sp, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(caption, fontSize = 12.sp, color = c.dim, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

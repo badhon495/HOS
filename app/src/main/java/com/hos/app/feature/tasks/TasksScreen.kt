@@ -304,7 +304,7 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
             if (s.sections.isEmpty()) {
                 item(key = "empty") {
                     EmptyState(
-                        if (s.filter.view == TaskView.DONE) "list" else "sparkles",
+                        "list",
                         if (s.filter.view == TaskView.DONE) "Nothing completed yet" else "All clear",
                         "Add a task above. Try \"Call mum fri 6pm\", \"Pay rent every month 1/12\", !1–!4 for priority and #tag.",
                     )

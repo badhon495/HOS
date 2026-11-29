@@ -46,6 +46,7 @@ import com.hos.app.core.habits.observeStats
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.ChoiceDialog
 import com.hos.app.ui.EmptyState
+import com.hos.app.ui.appIcon
 import com.hos.app.ui.HosChip
 import com.hos.app.ui.HosIcons
 import com.hos.app.ui.IconAction
@@ -72,6 +73,7 @@ data class HabitsUiState(
     val goalFilter: Long? = null,
     val sort: HabitSort = HabitSort.PRIORITY,
     val showArchived: Boolean = false,
+    val hasArchived: Boolean = false,
 )
 
 private data class HabitsFilter(val goal: Long? = null, val sort: HabitSort = HabitSort.PRIORITY, val archived: Boolean = false)
@@ -89,7 +91,7 @@ class HabitsViewModel(private val app: HosApplication) : ViewModel() {
             HabitSort.SCORE -> list.sortedByDescending { it.scoreToday }
             HabitSort.STATUS -> list.sortedWith(compareBy({ it.doneToday || !it.dueToday }, { it.habit.priority }))
         }
-        HabitsUiState(true, s, goals.filter { !it.isArchived }, sorted, f.goal, f.sort, f.archived)
+        HabitsUiState(true, s, goals.filter { !it.isArchived }, sorted, f.goal, f.sort, f.archived, all.any { it.habit.isArchived })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HabitsUiState())
 
     fun setGoal(id: Long?) { filter.value = filter.value.copy(goal = id) }
@@ -119,15 +121,15 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ScreenHeader("Habits", subtitle = if (s.showArchived) "Archived" else "${s.habits.count { it.doneToday }} of ${s.habits.count { it.dueToday }} done today") {
-            IconAction(HosIcons.Flag, "Quit trackers & challenges") { nav.navigate(Routes.GROWTH) }
+            IconAction(appIcon("growth"), "Quit trackers & challenges") { nav.navigate(Routes.GROWTH) }
             IconAction(HosIcons.Target, "Life goals") { nav.navigate(Routes.GOALS) }
-            IconAction(HosIcons.Chart, "Sort") { sortDialog = true }
+            IconAction(HosIcons.Sort, "Sort") { sortDialog = true }
             IconAction(HosIcons.Plus, "New habit") { newHabit() }
         }
         if (s.goals.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
                 if (!s.showArchived) item(key = "now") {
-                    HosChip("Now · ${timeOfDayNames[partNow]}", nowOnly, { nowOnly = !nowOnly }, icon = "sparkles")
+                    HosChip("Now · ${timeOfDayNames[partNow]}", nowOnly, { nowOnly = !nowOnly }, icon = "clock")
                 }
                 item(key = "all") { HosChip("All", s.goalFilter == null, { vm.setGoal(null) }) }
                 items(s.goals, key = { it.id }) { g -> HosChip(g.title, s.goalFilter == g.id, { vm.setGoal(g.id) }, color = paletteColor(g.color), icon = g.emoji) }
@@ -203,7 +205,7 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                 }
             }
             }
-            item(key = "archivedToggle") {
+            if (s.hasArchived || s.showArchived) item(key = "archivedToggle") {
                 Text(
                     if (s.showArchived) "Show active habits" else "Show archived",
                     color = c.sage, fontSize = 13.sp,

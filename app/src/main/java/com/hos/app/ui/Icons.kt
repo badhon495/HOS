@@ -58,6 +58,7 @@ object HosIcons {
     val Target by lazy { strokeIcon("Target", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8") }
     val Tag by lazy { strokeIcon("Tag", "M3 12V4h8l10 10-8 8zM7.5 8.5h.01") }
     val Calendar by lazy { strokeIcon("Calendar", "M4 6h16v15H4zM4 10h16M8 3v4M16 3v4") }
+    val Sort by lazy { strokeIcon("Sort", "M7 4v16M3 8l4-4 4 4M17 20V4M21 16l-4 4-4-4") }
     val Chart by lazy { strokeIcon("Chart", "M4 20h16M7 20v-6M12 20v-11M17 20v-4") }
     val Close by lazy { strokeIcon("Close", "M6 6l12 12M18 6L6 18") }
     val Backspace by lazy { strokeIcon("Backspace", "M9 5h11v14H9l-6-7zM12 9l5 6M17 9l-5 6") }

@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import com.hos.app.ui.minTapTarget
 import com.hos.app.HosApplication
 import com.hos.app.Routes
 import com.hos.app.core.database.Debt
@@ -216,7 +217,7 @@ fun QuickAddBox(app: HosApplication, nav: NavController, modifier: Modifier = Mo
         }
         if (entry == null) {
             Text(if (showExamples) "Hide examples" else "Examples", fontSize = 12.sp, color = c.sage,
-                modifier = Modifier.padding(start = 14.dp, top = 4.dp).clickable { showExamples = !showExamples }.padding(vertical = 4.dp))
+                modifier = Modifier.padding(start = 14.dp, top = 4.dp).minTapTarget().clickable { showExamples = !showExamples }.padding(vertical = 4.dp))
             if (showExamples) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                 EXAMPLES.forEach { ex -> HosChip(ex, false, { text = ex }) }
             }

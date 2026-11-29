@@ -338,8 +338,9 @@ private fun HosBottomNav(nav: NavController) {
                             // and leaves Home's lifecycle stopped, so its flows freeze.
                             if (route == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
                             else nav.navigate(route) {
-                                popUpTo(nav.graph.findStartDestination().id)
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
+                                restoreState = true
                             }
                         }
                     }
