@@ -80,6 +80,8 @@ import com.hos.app.ui.HosCard
 import com.hos.app.ui.HosChip
 import com.hos.app.ui.HosIcons
 import com.hos.app.ui.IconAction
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import com.hos.app.ui.PillButton
 import com.hos.app.ui.PillStyle
 import com.hos.app.ui.ProgressBar
@@ -223,9 +225,25 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
         } else {
             ScreenHeader("Budget") {
                 IconAction(HosIcons.Search, "Search") { searching = !searching; if (!searching) query = "" }
-                IconAction(HosIcons.Wallet, "Wallets") { nav.navigate(Routes.WALLETS) }
-                IconAction(HosIcons.Grid, "Categories") { nav.navigate(Routes.CATEGORIES) }
-                IconAction(HosIcons.Repeat, "Subscriptions & bills") { nav.navigate(Routes.RECURRING) }
+                if (tab == 3) IconAction(HosIcons.Plus, "New debt") { debt = Debt(person = "", amountMinor = 0, iOwe = false) }
+                else if (tab != 1) IconAction(HosIcons.Plus, "New record") { nav.navigate(Routes.txn()) }
+                Box {
+                    var menu by remember { mutableStateOf(false) }
+                    IconAction(HosIcons.More, "More") { menu = true }
+                    DropdownMenu(menu, { menu = false }, containerColor = c.card) {
+                        listOf(
+                            Triple(HosIcons.Wallet, "Wallets", Routes.WALLETS),
+                            Triple(HosIcons.Grid, "Categories", Routes.CATEGORIES),
+                            Triple(HosIcons.Repeat, "Subscriptions & bills", Routes.RECURRING),
+                        ).forEach { (icon, label, route) ->
+                            DropdownMenuItem(
+                                text = { Text(label, color = c.text) },
+                                leadingIcon = { Icon(icon, null, tint = c.dim, modifier = Modifier.size(20.dp)) },
+                                onClick = { menu = false; nav.navigate(route) },
+                            )
+                        }
+                    }
+                }
             }
         }
         val debtsOn = s.settings.on(com.hos.app.core.datastore.Feature.DEBTS)
@@ -234,7 +252,7 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
 
         LazyColumn(
             modifier = Modifier.fillMaxSize().revealWhenLoaded(s.isLoaded),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         ) {
             when (tab) {
                 0 -> recordsTab(s, vm, nav, query, typeFilter, searching, selected,
@@ -244,12 +262,6 @@ fun BudgetScreen(app: HosApplication, nav: NavController) {
                 2 -> statsTab(s, vm)
                 else -> debtsTab(debts, s.settings, vm.today) { debt = it }
             }
-        }
-    }
-    if (tab != 1 && selected.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.BottomEnd) {
-            if (tab == 3) PillButton("New debt", { debt = Debt(person = "", amountMinor = 0, iOwe = false) }, icon = HosIcons.Plus)
-            else PillButton("Record", { nav.navigate(Routes.txn()) }, icon = HosIcons.Plus)
         }
     }
     debt?.let { DebtDialog(app, it, s.wallets) { debt = null } }
@@ -471,8 +483,8 @@ private fun LazyListScope.recordsTab(
     }
     if (rows.isEmpty()) {
         item(key = "empty") {
-            if (s.day != null && q.isEmpty()) EmptyState("receipt", "Nothing recorded", "${Dates.relativeDay(s.day)} has no records. Tap Record to add one, or pick another day.")
-            else EmptyState("receipt", "No records", "Tap Record to add income, an expense or a transfer.")
+            if (s.day != null && q.isEmpty()) EmptyState("receipt", "Nothing recorded", "${Dates.relativeDay(s.day)} has no records. Tap + to add one, or pick another day.")
+            else EmptyState("receipt", "No records", "Tap + to add income, an expense or a transfer.")
         }
     }
     val open = { r: TxnRow -> if (selected.isNotEmpty()) onSelect(r.txn.id) else nav.navigate(Routes.txn(id = r.txn.id)) }

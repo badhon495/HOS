@@ -65,5 +65,6 @@ object HosIcons {
     val Archive by lazy { strokeIcon("Archive", "M3 4h18v4H3zM5 8v12h14V8M10 12h4") }
     val Star by lazy { strokeIcon("Star", "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z") }
     val Edit by lazy { strokeIcon("Edit", "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4") }
+    val More by lazy { strokeIcon("More", "M12 5h.01M12 12h.01M12 19h.01", stroke = 3.5f) }
     val Grid by lazy { strokeIcon("Grid", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z") }
 }

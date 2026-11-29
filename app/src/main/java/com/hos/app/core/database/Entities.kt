@@ -365,6 +365,8 @@ data class Task(
     val priority: Int = 4,
     val dueEpochDay: Long? = null,
     val dueMinute: Int? = null,
+    /** Hidden from Today, Inbox and Home until this day; null = available now. */
+    val startEpochDay: Long? = null,
     val habitId: Long? = null,
     val parentId: Long? = null,
     val listId: Long? = null,

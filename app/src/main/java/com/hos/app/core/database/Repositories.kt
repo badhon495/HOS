@@ -358,6 +358,7 @@ class TaskRepository(
             return t.copy(
                 id = 0, completedAt = null, dueEpochDay = nextDue, createdAt = System.currentTimeMillis(),
                 remindAtMillis = t.remindAtMillis?.let { it + shiftDays * 86_400_000L },
+                startEpochDay = t.startEpochDay?.let { it + shiftDays },
             )
         }
 

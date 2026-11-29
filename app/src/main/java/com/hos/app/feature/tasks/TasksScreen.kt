@@ -116,10 +116,13 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
         val q = f.query.trim().lowercase()
         fun match(r: TaskRow) = q.isEmpty() || r.task.title.lowercase().contains(q) || r.task.notes.lowercase().contains(q) ||
             r.task.tags.lowercase().contains(q) || (r.habitName?.lowercase()?.contains(q) == true)
-        val o = open.filter(::match)
-        val inList = if (f.listId != null) o.filter { it.task.listId == f.listId } else emptyList()
-        // Next up: the most pressing task in the list that isn't waiting on another.
-        val next = inList.filter { it.blockedBy == null }.minWithOrNull(compareBy({ it.task.dueEpochDay ?: Long.MAX_VALUE }, { it.task.priority }, { it.task.position }))
+        val all = open.filter(::match)
+        fun waiting(r: TaskRow) = (r.task.startEpochDay ?: today) > today
+        // Not-started tasks only show in Upcoming and All.
+        val o = all.filterNot(::waiting)
+        val inList = if (f.listId != null) all.filter { it.task.listId == f.listId } else emptyList()
+        // Next up: the most pressing task in the list that isn't waiting on another or on its start date.
+        val next = inList.filter { it.blockedBy == null && !waiting(it) }.minWithOrNull(compareBy({ it.task.dueEpochDay ?: Long.MAX_VALUE }, { it.task.priority }, { it.task.position }))
         val sections: List<Pair<String, List<TaskRow>>> = when {
             f.listId != null -> listOf(
                 "Next up" to listOfNotNull(next),
@@ -135,19 +138,22 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
                 "Overdue" to o.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today },
                 "Today" to o.filter { it.task.dueEpochDay == today },
             )
-            f.view == TaskView.UPCOMING -> o.filter { (it.task.dueEpochDay ?: 0) > today }
-                .sortedWith(compareBy({ it.task.dueEpochDay }, { it.task.priority }))
-                .groupBy { it.task.dueEpochDay!! }.map { (d, rows) -> Dates.relativeDay(d) to rows }
+            f.view == TaskView.UPCOMING -> {
+                fun day(r: TaskRow) = r.task.dueEpochDay?.takeIf { it > today } ?: r.task.startEpochDay?.takeIf { it > today && r.task.dueEpochDay == null } ?: 0
+                all.filter { day(it) > today }.sortedWith(compareBy({ day(it) }, { it.task.priority }))
+                    .groupBy(::day).map { (d, rows) -> Dates.relativeDay(d) to rows }
+            }
             f.view == TaskView.INBOX -> listOf("" to o.filter { it.task.dueEpochDay == null })
             f.view == TaskView.DONE -> listOf("" to done.filter(::match))
-            else -> listOf("" to o)
+            else -> listOf("" to all)
         }.filter { it.second.isNotEmpty() }
         val project = f.listId?.let { id ->
             val doneHere = done.count { it.task.listId == id }
             ProjectInfo(doneHere, doneHere + open.count { it.task.listId == id }, lists.firstOrNull { it.id == id }?.deadlineEpochDay, next)
         }
-        TasksUiState(true, f, sections, lists, open.count { (it.task.dueEpochDay ?: Long.MAX_VALUE) <= today },
-            open.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today }, project)
+        val active = open.filterNot(::waiting)
+        TasksUiState(true, f, sections, lists, active.count { (it.task.dueEpochDay ?: Long.MAX_VALUE) <= today },
+            active.filter { (it.task.dueEpochDay ?: Long.MAX_VALUE) < today }, project)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TasksUiState())
 
     fun quickAdd(text: String) {
@@ -486,6 +492,7 @@ fun TaskRowContent(row: TaskRow, today: Long, onToggle: () -> Unit, onOpen: () -
             )
             val overdue = !done && t.dueEpochDay != null && t.dueEpochDay < today
             val meta = listOfNotNull(
+                t.startEpochDay?.takeIf { !done && it > today }?.let { "Starts " + Dates.relativeDay(it) },
                 t.dueEpochDay?.let { Dates.relativeDay(it) + (t.dueMinute?.let { m -> " " + Dates.time(m) } ?: "") },
                 t.repeatUnit?.let { "↻" },
                 t.costMinor?.let { "cost " + com.hos.app.core.money.Money.format(it, "", false) },

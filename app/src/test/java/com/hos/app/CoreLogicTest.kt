@@ -204,6 +204,9 @@ class CoreLogicTest {
         val fromDone = TaskRepository.nextOccurrence(t.copy(repeatFromCompletion = true), today = 103)!!
         assertEquals(110L, fromDone.dueEpochDay)
         assertNull(TaskRepository.nextOccurrence(t.copy(repeatUnit = null), 103))
+        // Start date keeps its gap to the due date.
+        assertEquals(105L, TaskRepository.nextOccurrence(t.copy(startEpochDay = 98), 103)!!.startEpochDay)
+        assertNull(n.startEpochDay)
     }
 
     @Test

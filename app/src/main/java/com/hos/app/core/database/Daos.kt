@@ -219,17 +219,17 @@ interface TaskDao {
     /** Finished tasks with both an estimate and timed focus, newest first, for estimate accuracy. */
     @Query("SELECT * FROM task WHERE completedAt IS NOT NULL AND estimateMinutes > 0 AND spentMinutes > 0 ORDER BY completedAt DESC LIMIT 30")
     suspend fun estimateSamples(): List<Task>
-    @Query("SELECT * FROM task WHERE parentId IS NULL AND completedAt IS NULL AND someday = 0 AND dueEpochDay < :today ORDER BY dueEpochDay")
+    @Query("SELECT * FROM task WHERE parentId IS NULL AND completedAt IS NULL AND someday = 0 AND dueEpochDay < :today AND (startEpochDay IS NULL OR startEpochDay <= :today) ORDER BY dueEpochDay")
     suspend fun overdue(today: Long): List<Task>
     @Query("UPDATE task_list SET deadlineEpochDay = :day WHERE id = :id") suspend fun setListDeadline(id: Long, day: Long?)
 
     @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.completedAt IS NOT NULL ORDER BY t.completedAt DESC LIMIT 200")
     fun observeCompleted(): Flow<List<TaskRow>>
 
-    @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.completedAt IS NULL AND t.someday = 0 AND t.dueEpochDay <= :today $TASK_ORDER LIMIT :limit")
+    @Query("$TASK_ROW_SELECT WHERE t.parentId IS NULL AND t.completedAt IS NULL AND t.someday = 0 AND t.dueEpochDay <= :today AND (t.startEpochDay IS NULL OR t.startEpochDay <= :today) $TASK_ORDER LIMIT :limit")
     fun observeTopToday(today: Long, limit: Int): Flow<List<TaskRow>>
 
-    @Query("SELECT COUNT(*) FROM task WHERE parentId IS NULL AND completedAt IS NULL AND someday = 0 AND dueEpochDay <= :today")
+    @Query("SELECT COUNT(*) FROM task WHERE parentId IS NULL AND completedAt IS NULL AND someday = 0 AND dueEpochDay <= :today AND (startEpochDay IS NULL OR startEpochDay <= :today)")
     fun observeLeftToday(today: Long): Flow<Int>
 
     @Query("SELECT COUNT(*) FROM task WHERE parentId IS NULL AND completedAt >= :dayStart AND completedAt < :dayEnd")

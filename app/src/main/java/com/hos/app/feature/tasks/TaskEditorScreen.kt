@@ -129,6 +129,8 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
                         if (task.dueMinute != null) HosChip("Clear time", false, { task = task.copy(dueMinute = null) })
                     }
                 }
+                ValueRow("Start date", task.startEpochDay?.let { Dates.relativeDay(it) } ?: "Now", { dialog = "start" }, HosIcons.Flag)
+                if (task.startEpochDay != null) HosChip("Clear start date", false, { task = task.copy(startEpochDay = null) }, Modifier.padding(4.dp))
                 ValueRow("Repeat", task.repeatUnit?.let { Dates.unitName(it, everyText.toIntOrNull() ?: 1) } ?: "Doesn't repeat", { dialog = "repeat" }, HosIcons.Repeat)
                 if (task.repeatUnit != null) {
                     HosTextField(everyText, { everyText = it.filter(Char::isDigit).take(3) }, "Every how many?", keyboardType = KeyboardType.Number)
@@ -277,6 +279,12 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
         "date" -> DayPickerDialog(task.dueEpochDay ?: Dates.today(), { d ->
             val shift = task.remindAtMillis?.let { r -> (d - Dates.dayOf(r)) * 86_400_000L } ?: 0L
             task = task.copy(dueEpochDay = d, remindAtMillis = task.remindAtMillis?.plus(shift))
+        }, { dialog = null })
+        // A start after the due date makes no sense: the due date moves with it.
+        "start" -> DayPickerDialog(task.startEpochDay ?: Dates.today(), { d ->
+            val due = task.dueEpochDay?.coerceAtLeast(d)
+            val shift = (due ?: 0) - (task.dueEpochDay ?: 0)
+            task = task.copy(startEpochDay = d, dueEpochDay = due, remindAtMillis = task.remindAtMillis?.plus(shift * 86_400_000L))
         }, { dialog = null })
         "time" -> MinutePickerDialog(task.dueMinute ?: (9 * 60), { m -> task = task.copy(dueMinute = m) }, { dialog = null })
         "remind" -> MinutePickerDialog(Dates.minuteOfDay(task.remindAtMillis!!), { m ->
