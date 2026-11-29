@@ -193,6 +193,14 @@ class CoreLogicTest {
         // Words that only look like dates stay in the title.
         p("Buy 2 apples in the sun").let { assertEquals("Buy 2 apples in the sun", it.title); assertNull(it.dueEpochDay) }
         p("Read every page").let { assertEquals("Read every page", it.title); assertNull(it.repeatUnit) }
+        // Start dates.
+        p("Tax return start friday").let { assertEquals("Tax return", it.title); assertEquals(sat + 6, it.startEpochDay); assertNull(it.dueEpochDay) }
+        p("Report starts on 3 dec due 10/12").let { assertEquals(LocalDate.of(2026, 12, 3).toEpochDay(), it.startEpochDay); assertEquals(LocalDate.of(2026, 12, 10).toEpochDay(), it.dueEpochDay) }
+        p("Essay starting from next week monday").let { assertEquals(sat + 7, it.startEpochDay); assertEquals(sat + 7, it.dueEpochDay) } // monday is before the start, so due moves up
+        p("Packing start tomorrow today").let { assertEquals(sat + 1, it.startEpochDay); assertEquals(sat + 1, it.dueEpochDay) } // due moves up to start
+        p("Call start friday 9am").let { assertEquals(sat + 6, it.dueEpochDay); assertEquals(9 * 60, it.dueMinute) } // time with no due → start day
+        p("Start gym").let { assertEquals("Start gym", it.title); assertNull(it.startEpochDay) }
+        p("Start the car monday").let { assertEquals("Start the car", it.title); assertNull(it.startEpochDay); assertEquals(sat + 2, it.dueEpochDay) }
     }
 
     @Test fun recurringTaskNextOccurrence() {

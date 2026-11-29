@@ -161,9 +161,10 @@ class TasksViewModel(private val app: HosApplication) : ViewModel() {
         if (q.title.isBlank()) return
         val f = filter.value
         val someday = f.view == TaskView.SOMEDAY && q.dueEpochDay == null
-        val due = q.dueEpochDay ?: when (f.view) { TaskView.TODAY -> today; TaskView.CALENDAR -> calendarDay; else -> null }
+        // A future start skips the view's default due date, so the task waits in Upcoming.
+        val due = q.dueEpochDay ?: if (q.startEpochDay != null) null else when (f.view) { TaskView.TODAY -> today; TaskView.CALENDAR -> calendarDay; else -> null }
         app.applicationScope.launch { app.tasks.save(Task(title = q.title, priority = q.priority, dueEpochDay = due, dueMinute = q.dueMinute, tags = q.tags, listId = f.listId,
-            repeatUnit = q.repeatUnit, repeatEvery = q.repeatEvery, someday = someday)) }
+            repeatUnit = q.repeatUnit, repeatEvery = q.repeatEvery, someday = someday, startEpochDay = q.startEpochDay)) }
     }
 
     fun toggle(row: TaskRow, onUndo: (String, () -> Unit) -> Unit) = app.applicationScope.launch {

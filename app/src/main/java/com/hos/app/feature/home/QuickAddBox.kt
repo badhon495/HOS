@@ -161,7 +161,7 @@ fun QuickAddBox(app: HosApplication, nav: NavController, modifier: Modifier = Mo
                 is QuickEntry.NewTask -> {
                     val q = e.q
                     app.tasks.save(Task(title = q.title, priority = q.priority, dueEpochDay = q.dueEpochDay, dueMinute = q.dueMinute, tags = q.tags,
-                        repeatUnit = q.repeatUnit, repeatEvery = q.repeatEvery))
+                        repeatUnit = q.repeatUnit, repeatEvery = q.repeatEvery, startEpochDay = q.startEpochDay))
                     snackbar?.show("Task added")
                 }
                 is QuickEntry.Lend -> {
@@ -305,6 +305,7 @@ private fun describe(
         is QuickEntry.HabitLog -> listOf(listOfNotNull(e.name, e.label, day(e.day) ?: "today").joinToString(" · "))
         is QuickEntry.NewTask -> listOf(listOfNotNull(
             e.q.title,
+            e.q.startEpochDay?.let { "starts " + Dates.relativeDay(it) },
             e.q.dueEpochDay?.let { Dates.relativeDay(it) }, e.q.dueMinute?.let { Dates.time(it) },
             e.q.repeatUnit?.let { "repeats" },
             e.q.priority.takeIf { it < 4 }?.let { "P$it" },

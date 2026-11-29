@@ -269,6 +269,7 @@ data class QuickAdd(
     val dueMinute: Int? = null,
     val repeatUnit: Int? = null,
     val repeatEvery: Int = 1,
+    val startEpochDay: Long? = null,
 )
 
 class TaskRepository(
@@ -404,7 +405,8 @@ class TaskRepository(
         /**
          * "Pay rent every month 1/12 9am !1 #home" → title, P1, due, time, repeat, tag.
          * Understands today/tomorrow, weekdays, next <weekday|week|month>, in N days/weeks/months,
-         * 25/12, dec 25, 3pm, 15:30, at 5pm, daily/weekly/monthly/yearly, every [N] <unit|weekday>.
+         * 25/12, dec 25, 3pm, 15:30, at 5pm, daily/weekly/monthly/yearly, every [N] <unit|weekday>,
+         * start/starts/starting [from|on] <date> (only when a date follows, so "Start gym" stays a title).
          */
         fun parseQuickAdd(input: String, today: Long): QuickAdd {
             val words = input.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -416,23 +418,46 @@ class TaskRepository(
             var minute: Int? = null
             var unit: Int? = null
             var every = 1
+            var start: Long? = null
             val tags = ArrayList<String>()
+            fun weekdayFrom(name: String?, strictlyAfter: Boolean): Long? = weekdays[name]?.let { dow ->
+                val adj = if (strictlyAfter) java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.of(dow))
+                else java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.of(dow))
+                date.with(adj).toEpochDay()
+            }
+            /** The date starting at word [j] and how many words it uses, or null. */
+            fun dateAt(j: Int): Pair<Long, Int>? {
+                val w = lower.getOrNull(j) ?: return null
+                val n = lower.getOrNull(j + 1)
+                val n2 = lower.getOrNull(j + 2)
+                return when {
+                    w == "today" || w == "tod" -> today to 1
+                    w == "tomorrow" || w == "tmr" || w == "tmrw" -> today + 1 to 1
+                    w == "next" && weekdays[n] != null -> weekdayFrom(n, true)!! to 2
+                    w == "next" && n == "week" -> today + 7 to 2
+                    w == "next" && n == "month" -> date.plusMonths(1).toEpochDay() to 2
+                    w == "in" && n?.toIntOrNull() != null && unitOf(n2) != null -> Dates.plus(today, unitOf(n2)!!, n.toLong()) to 3
+                    weekdays[w] != null -> weekdayFrom(w, false)!! to 1
+                    slashDateRx.matches(w) -> slashDateRx.matchEntire(w)!!.groupValues.let { g -> dayMonth(date, g[1].toInt(), g[2].toInt(), g[3].toIntOrNull()) }?.let { it to 1 }
+                    month(w) != null && n?.toIntOrNull() != null -> dayMonth(date, n.toInt(), month(w)!!, null)?.let { it to 2 }
+                    w.toIntOrNull() != null && month(n) != null -> dayMonth(date, w.toInt(), month(n)!!, null)?.let { it to 2 }
+                    else -> null
+                }
+            }
             var i = 0
             while (i < words.size) {
                 val w = lower[i]
                 val n = lower.getOrNull(i + 1)
                 val n2 = lower.getOrNull(i + 2)
                 fun take(k: Int) { for (j in i until i + k) used[j] = true; i += k }
-                fun weekdayFrom(name: String?, strictlyAfter: Boolean): Long? = weekdays[name]?.let { dow ->
-                    val adj = if (strictlyAfter) java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.of(dow))
-                    else java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.of(dow))
-                    date.with(adj).toEpochDay()
-                }
+                val skip = if (n == "from" || n == "on") 2 else 1
                 when {
                     w.matches(Regex("![1-4]")) -> { priority = w[1].digitToInt(); take(1) }
                     w.startsWith("#") && w.length > 1 -> { tags += words[i].substring(1).trimEnd(',', '.'); take(1) }
-                    w == "today" || w == "tod" -> { due = today; take(1) }
-                    w == "tomorrow" || w == "tmr" || w == "tmrw" -> { due = today + 1; take(1) }
+                    (w == "start" || w == "starts" || w == "starting") && dateAt(i + skip) != null -> {
+                        val (d, k) = dateAt(i + skip)!!
+                        start = d; take(skip + k)
+                    }
                     w == "daily" -> { unit = PeriodUnit.DAY; take(1) }
                     w == "weekly" -> { unit = PeriodUnit.WEEK; take(1) }
                     w == "monthly" -> { unit = PeriodUnit.MONTH; take(1) }
@@ -440,33 +465,17 @@ class TaskRepository(
                     w == "every" && n?.toIntOrNull() != null && unitOf(n2) != null -> { every = n.toInt().coerceAtLeast(1); unit = unitOf(n2); take(3) }
                     w == "every" && unitOf(n) != null -> { unit = unitOf(n); take(2) }
                     w == "every" && weekdays[n] != null -> { unit = PeriodUnit.WEEK; due = weekdayFrom(n, false); take(2) }
-                    w == "next" && weekdays[n] != null -> { due = weekdayFrom(n, true); take(2) }
-                    w == "next" && n == "week" -> { due = today + 7; take(2) }
-                    w == "next" && n == "month" -> { due = date.plusMonths(1).toEpochDay(); take(2) }
-                    w == "in" && n?.toIntOrNull() != null && unitOf(n2) != null -> { due = Dates.plus(today, unitOf(n2)!!, n.toLong()); take(3) }
-                    weekdays[w] != null -> { due = weekdayFrom(w, false); take(1) }
                     w == "at" && n != null && minuteOf(n) != null -> { minute = minuteOf(n); take(2) }
                     minuteOf(w) != null -> { minute = minuteOf(w); take(1) }
-                    slashDateRx.matches(w) -> {
-                        val g = slashDateRx.matchEntire(w)!!.groupValues
-                        val d = dayMonth(date, g[1].toInt(), g[2].toInt(), g[3].toIntOrNull())
-                        if (d != null) { due = d; take(1) } else i++
-                    }
-                    month(w) != null && n?.toIntOrNull() != null -> {
-                        val d = dayMonth(date, n.toInt(), month(w)!!, null)
-                        if (d != null) { due = d; take(2) } else i++
-                    }
-                    w.toIntOrNull() != null && month(n) != null -> {
-                        val d = dayMonth(date, w.toInt(), month(n)!!, null)
-                        if (d != null) { due = d; take(2) } else i++
-                    }
-                    else -> i++
+                    else -> dateAt(i)?.let { (d, k) -> due = d; take(k) } ?: i++
                 }
             }
-            // A time or a repeat with no date means starting today.
-            if (due == null && (minute != null || unit != null)) due = today
+            // A time or a repeat with no date means starting today (or on the start day).
+            if (due == null && (minute != null || unit != null)) due = start ?: today
+            // Due before the start makes no sense: the due date moves to the start, as in the editor.
+            if (start != null && due != null) due = maxOf(due!!, start!!)
             val title = words.filterIndexed { j, _ -> !used[j] }.joinToString(" ")
-            return QuickAdd(title, priority, due, tags.joinToString(","), minute, unit, every)
+            return QuickAdd(title, priority, due, tags.joinToString(","), minute, unit, every, start)
         }
     }
 }
