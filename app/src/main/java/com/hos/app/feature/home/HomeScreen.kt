@@ -148,6 +148,21 @@ class HomeViewModel(private val app: HosApplication) : ViewModel() {
     }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeUiState())
 
     fun toggleHideBalance(hide: Boolean) = app.applicationScope.launch { app.prefs.set(Keys.hideBalance, hide) }
+    private var backingUp = false
+    fun backupNow(onResult: (String) -> Unit) {
+        if (backingUp) return
+        backingUp = true
+        app.applicationScope.launch {
+            runCatching { app.runAutoBackup() }
+                .onSuccess { app.prefs.set(Keys.lastBackupAt, System.currentTimeMillis()); onResult("Backup saved") }
+                .onFailure { onResult("Backup failed: ${it.message ?: "folder not available"}") }
+            backingUp = false
+        }
+    }
+    fun setBackupFolder(uri: android.net.Uri) {
+        app.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        app.applicationScope.launch { app.prefs.set(Keys.backupTreeUri, uri.toString()); app.prefs.set(Keys.autoBackup, true) }
+    }
     fun toggleHabit(id: Long) = app.applicationScope.launch { app.habits.toggle(id, today) }
     fun setEntry(id: Long, value: Int, notes: String) = app.applicationScope.launch { app.habits.setEntry(id, today, value, notes) }
     fun complete(row: TaskRow, onUndo: (() -> Unit) -> Unit) = app.applicationScope.launch {
@@ -175,7 +190,7 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
             .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
     ) {
         // 1. The day: date + one bar for everything scheduled today
-        androidx.compose.runtime.key("day") { DayHeader(vm.today, s) }
+        androidx.compose.runtime.key("day") { DayHeader(vm.today, s, vm::setBackupFolder) { vm.backupNow { msg -> snackbar?.show(msg) } } }
         if (s.settings.focusTaskId != 0L) androidx.compose.runtime.key("focus") {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -331,8 +346,9 @@ fun HomeScreen(app: HosApplication, nav: NavController) {
 }
 
 @Composable
-private fun DayHeader(today: Long, s: HomeUiState) {
+private fun DayHeader(today: Long, s: HomeUiState, onBackupFolder: (android.net.Uri) -> Unit, onBackupNow: () -> Unit) {
     val c = HosTheme.colors
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(onBackupFolder) }
     val date = LocalDate.ofEpochDay(today)
     val done = s.tasksDone + s.habitsDone
     val total = done + s.tasksLeft + (s.habitsDue - s.habitsDone)
@@ -343,14 +359,22 @@ private fun DayHeader(today: Long, s: HomeUiState) {
                 "${date.dayOfMonth} ${date.month.getDisplayName(TextStyle.FULL, androidx.compose.ui.platform.LocalConfiguration.current.locales[0])}",
                 style = DisplayNumberStyle.copy(fontSize = 34.sp), color = c.text, modifier = Modifier.headingSemantics(),
             )
-            Text(
-                when {
-                    s.settings.backupTreeUri.isEmpty() -> "Backup folder not set up"
-                    s.settings.lastBackupAt > 0 -> "Last backup ${com.hos.app.core.time.Dates.relativeDay(com.hos.app.core.time.Dates.dayOf(s.settings.lastBackupAt))}"
-                    else -> "Never backed up"
-                },
-                fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp),
-            )
+            if (s.settings.backupTreeUri.isEmpty()) {
+                Text(
+                    "Backup folder not set up · Set up",
+                    fontSize = 13.sp, color = c.sage,
+                    modifier = Modifier.padding(top = 4.dp).clickable(role = Role.Button, onClickLabel = "Choose backup folder") { pickFolder.launch(null) },
+                )
+            } else Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 4.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Back up now", onClick = onBackupNow),
+            ) {
+                Text(
+                    if (s.settings.lastBackupAt > 0) "Last backup ${com.hos.app.core.time.Dates.relativeDay(com.hos.app.core.time.Dates.dayOf(s.settings.lastBackupAt))}" else "Never backed up",
+                    fontSize = 13.sp, color = c.dim,
+                )
+                Icon(HosIcons.Upload, null, tint = c.dim, modifier = Modifier.padding(start = 6.dp).size(14.dp))
+            }
         }
         if (total > 0) {
         Spacer(Modifier.width(12.dp))

@@ -42,6 +42,7 @@ object HosIcons {
     val Eye by lazy { strokeIcon("Eye", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6") }
     val EyeOff by lazy { strokeIcon("EyeOff", "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM4 4l16 16") }
     val Share by lazy { strokeIcon("Share", "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4") }
+    val Upload by lazy { strokeIcon("Upload", "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12") }
     val Plus by lazy { strokeIcon("Plus", "M12 5v14M5 12h14") }
     val Minus by lazy { strokeIcon("Minus", "M5 12h14") }
     val Check by lazy { strokeIcon("Check", "M5 12.5l4.5 4.5L19 7.5") }
