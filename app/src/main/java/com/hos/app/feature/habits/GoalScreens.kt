@@ -1,5 +1,6 @@
 package com.hos.app.feature.habits
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,7 +39,7 @@ import com.hos.app.core.datastore.AppSettings
 import com.hos.app.feature.tasks.TaskRowContent
 import com.hos.app.ui.ProgressBar
 import com.hos.app.ui.money
-import com.hos.app.core.habits.observeStats
+import com.hos.app.core.habits.sharedStats
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.ColorPicker
 import com.hos.app.ui.ConfirmDialog
@@ -68,7 +69,7 @@ fun GoalsScreen(app: HosApplication, nav: NavController) {
     val dao = app.database.habitDao()
     val today = remember { Dates.today() }
     val goals by dao.observeGoals().collectAsStateWithLifecycle(emptyList())
-    val stats by remember { dao.observeStats(today) }.collectAsStateWithLifecycle(emptyList())
+    val stats by remember { dao.sharedStats(today) }.collectAsStateWithLifecycle(emptyList())
     val openTasks by app.database.taskDao().observeOpen().collectAsStateWithLifecycle(emptyList())
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
@@ -123,7 +124,7 @@ fun GoalDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     val dao = app.database.habitDao()
     val today = remember { Dates.today() }
     val goals by dao.observeGoals().collectAsStateWithLifecycle(null)
-    val stats by remember { dao.observeStats(today, includeArchived = true) }.collectAsStateWithLifecycle(emptyList())
+    val stats by remember { dao.sharedStats(today, includeArchived = true) }.collectAsStateWithLifecycle(emptyList())
     val tasks by remember(id) { app.database.taskDao().observeForGoal(id) }.collectAsStateWithLifecycle(emptyList())
     val wallets by app.database.moneyDao().observeWalletBalances().collectAsStateWithLifecycle(emptyList())
     val settings by app.prefs.settings.collectAsStateWithLifecycle(AppSettings())
@@ -135,62 +136,145 @@ fun GoalDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     val avg = if (hs.isEmpty()) 0.0 else hs.sumOf { it.scoreToday } / hs.size
     val open = tasks.filter { it.task.completedAt == null }
     val savings = wallets.filter { it.wallet.goalId == id && !it.wallet.isArchived }
+    val savingGoal = savings.sumOf { it.wallet.goalMinor ?: 0L }
+    val progress = com.hos.app.core.habits.GoalProgress.of(
+        hs.map { it.scoreToday }, tasks.size - open.size, tasks.size,
+        savings.filter { (it.wallet.goalMinor ?: 0L) > 0 }.sumOf { it.balance }, savingGoal,
+    )
+    val yearStart = remember { Dates.startOfDay(java.time.LocalDate.ofEpochDay(today).withDayOfYear(1).toEpochDay()) }
+    val goalTxns by remember(id) { app.database.moneyDao().observeForGoal(id, yearStart) }.collectAsStateWithLifecycle(emptyList())
+    val budgetProgress by remember { com.hos.app.feature.money.observeBudgetProgress(app, today) }.collectAsStateWithLifecycle(emptyList())
+    val goalBudgets = budgetProgress.filter { it.budget.goalId == id && !it.budget.isArchived }
+    // Habit strength a month ago, for the trend line.
+    // Under a week of entries the trend says nothing, so it is hidden.
+    val weekOfData = hs.any { st -> st.computed.indexOfFirst { it != com.hos.app.core.database.EntryValue.UNKNOWN }.let { i -> i >= 0 && st.from + i <= today - 7 } }
+    val monthAgo = if (hs.isEmpty() || !weekOfData) null else hs.sumOf { it.scoreAt(today - 30) } / hs.size
 
-    LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
-        item {
-            ScreenHeader(g.title, subtitle = g.targetEpochDay?.let { d ->
-                val left = d - today
-                if (left >= 0) "$left days left · by ${Dates.shortDate(d)}" else "Target date passed ${Dates.shortDate(d)}"
-            }, onBack = { nav.popBackStack() }) {
-                IconAction(HosIcons.Edit, "Edit goal") { nav.navigate(Routes.goalEdit(g.id)) }
-            }
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        ScreenHeader(g.title, subtitle = g.targetEpochDay?.let { d ->
+            val left = d - today
+            if (left >= 0) "$left days left · by ${Dates.shortDate(d)}" else "Target date passed ${Dates.shortDate(d)}"
+        }, onBack = { nav.popBackStack() }) {
+            IconAction(HosIcons.Edit, "Edit goal") { nav.navigate(Routes.goalEdit(g.id)) }
         }
-        item {
-            HosCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ProgressRing(avg.toFloat(), size = 72.dp, color = color, label = "Average habit strength ${(avg * 100).toInt()}%") {
-                        Text("${(avg * 100).toInt()}%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
+            item {
+                HosCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ProgressRing(progress.overall.toFloat(), size = 72.dp, color = color, label = "Goal progress ${(progress.overall * 100).toInt()}%") {
+                            Text("${(progress.overall * 100).toInt()}%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("${hs.count { it.doneToday }}/${hs.count { it.dueToday }} habits done today", fontSize = 14.sp, color = c.text)
+                            if (tasks.isNotEmpty()) Text("${tasks.size - open.size} of ${tasks.size} ${if (tasks.size == 1) "task" else "tasks"} done", fontSize = 14.sp, color = c.text)
+                            if (savings.isNotEmpty()) Text("${settings.money(savings.sumOf { it.balance })} saved", fontSize = 14.sp, color = c.text)
+                        }
                     }
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("${hs.count { it.doneToday }}/${hs.count { it.dueToday }} habits done today", fontSize = 14.sp, color = c.text)
-                        Text("${tasks.size - open.size} of ${tasks.size} tasks done", fontSize = 14.sp, color = c.text)
-                        if (savings.isNotEmpty()) Text("${settings.money(savings.sumOf { it.balance })} saved", fontSize = 14.sp, color = c.text)
+                    Column(Modifier.padding(top = 14.dp)) {
+                        listOfNotNull(
+                            progress.habits?.let { "Habit strength" to it },
+                            progress.tasks?.let { "Tasks done" to it },
+                            progress.savings?.let { "Saved toward goal" to it },
+                        ).forEach { (label, v) ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                                Text(label, fontSize = 12.sp, color = c.dim, modifier = Modifier.width(120.dp))
+                                ProgressBar(v.toFloat(), Modifier.weight(1f), color)
+                                Text("${(v * 100).toInt()}%", fontSize = 12.sp, color = c.text, modifier = Modifier.padding(start = 8.dp).width(36.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                            }
+                        }
+                        if (monthAgo != null) {
+                            val diff = ((avg - monthAgo) * 100).toInt()
+                            Text(
+                                when { diff > 0 -> "Habits are $diff% stronger than a month ago"; diff < 0 -> "Habits are ${-diff}% weaker than a month ago"; else -> "Habit strength is steady over the month" },
+                                fontSize = 12.sp, color = if (diff >= 0) c.sage else c.terra, modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
                     }
-                }
-                if (g.why.isNotBlank()) Text(g.why, color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
-            }
-        }
-        item { SectionTitle("Habits", action = "Add", onAction = { nav.navigate(Routes.habitEdit(goalId = g.id)) }) }
-        if (hs.isEmpty()) item { Text("No habits yet. Add the first small step.", fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
-        items(hs, key = { "h${it.habit.id}" }) { h ->
-            HosCard(Modifier.padding(bottom = 8.dp), onClick = { nav.navigate(Routes.habitDetail(h.habit.id)) }) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(h.habit.name, fontSize = 15.sp, color = c.text)
-                        Text("streak ${h.currentStreak}" + " · ${if (h.doneToday) "done today" else if (h.dueToday) "due today" else "not due today"}", fontSize = 12.sp, color = c.faint)
-                    }
-                    Text("${(h.scoreToday * 100).toInt()}%", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = color)
-                }
-                ProgressBar(h.scoreToday.toFloat(), Modifier.fillMaxWidth().padding(top = 8.dp), color)
-            }
-        }
-        if (savings.isNotEmpty()) {
-            item { SectionTitle("Savings") }
-            items(savings, key = { "w${it.wallet.id}" }) { wb ->
-                HosCard(Modifier.padding(bottom = 8.dp), onClick = { nav.navigate(Routes.WALLETS) }) {
-                    val goalMinor = wb.wallet.goalMinor
-                    Text(wb.wallet.name, fontSize = 15.sp, color = c.text)
-                    Text(settings.money(wb.balance) + (goalMinor?.let { " of " + settings.money(it) } ?: ""), fontSize = 13.sp, color = c.dim)
-                    if (goalMinor != null && goalMinor > 0) ProgressBar((wb.balance.toFloat() / goalMinor).coerceIn(0f, 1f), Modifier.fillMaxWidth().padding(top = 8.dp), color)
+                    if (g.why.isNotBlank()) Text(g.why, color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
                 }
             }
-        }
-        item { SectionTitle("Open tasks") }
-        if (open.isEmpty()) item { Text("No open tasks. Add tasks from a habit.", fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
-        items(open, key = { "t${it.task.id}" }) { row ->
-            Column(Modifier.padding(vertical = 3.dp)) {
-                TaskRowContent(row, today, onToggle = { app.applicationScope.launch { app.tasks.complete(row.task) } }, onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) })
+            item { SectionTitle("Habits", action = "Add", onAction = { nav.navigate(Routes.habitEdit(goalId = g.id)) }) }
+            if (hs.isEmpty()) item { Text("No habits yet. Add the first small step.", fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
+            items(hs, key = { "h${it.habit.id}" }) { h ->
+                HosCard(Modifier.padding(bottom = 8.dp), onClick = { nav.navigate(Routes.habitDetail(h.habit.id)) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(h.habit.name, fontSize = 15.sp, color = c.text)
+                            Text("streak ${h.currentStreak}" + " · ${if (h.doneToday) "done today" else if (h.dueToday) "due today" else "not due today"}", fontSize = 12.sp, color = c.faint)
+                        }
+                        Text("${(h.scoreToday * 100).toInt()}%", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = color)
+                    }
+                    ProgressBar(h.scoreToday.toFloat(), Modifier.fillMaxWidth().padding(top = 8.dp), color)
+                }
+            }
+            if (savings.isNotEmpty()) {
+                item { SectionTitle("Savings") }
+                items(savings, key = { "w${it.wallet.id}" }) { wb ->
+                    HosCard(Modifier.padding(bottom = 8.dp), onClick = { nav.navigate(Routes.WALLETS) }) {
+                        val goalMinor = wb.wallet.goalMinor
+                        Text(wb.wallet.name, fontSize = 15.sp, color = c.text)
+                        Text(settings.money(wb.balance) + (goalMinor?.let { " of " + settings.money(it) } ?: ""), fontSize = 13.sp, color = c.dim)
+                        if (goalMinor != null && goalMinor > 0) ProgressBar((wb.balance.toFloat() / goalMinor).coerceIn(0f, 1f), Modifier.fillMaxWidth().padding(top = 8.dp), color)
+                    }
+                }
+            }
+            if (goalTxns.isNotEmpty() || goalBudgets.isNotEmpty()) {
+                item { SectionTitle("Money") }
+                if (goalTxns.isNotEmpty()) item {
+                    val spent = goalTxns.filter { it.txn.type == com.hos.app.core.database.TxnType.EXPENSE }
+                        .sumOf { kotlin.math.round(it.txn.amountMinor * it.walletRate).toLong() }
+                    HosCard(Modifier.padding(bottom = 8.dp)) {
+                        Text("Invested this year", fontSize = 12.sp, color = c.dim)
+                        Text(settings.money(spent), fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = color)
+                        Text("${goalTxns.size} records linked to this goal", fontSize = 12.sp, color = c.faint)
+                        goalTxns.take(5).forEach { r -> com.hos.app.feature.home.TxnLine(r, settings) { nav.navigate(Routes.txn(id = r.txn.id)) } }
+                    }
+                }
+                items(goalBudgets, key = { "b${it.budget.id}" }) { p ->
+                    com.hos.app.feature.money.BudgetCard(p, settings, Modifier.padding(bottom = 8.dp)) { nav.navigate(Routes.budgetDetail(p.budget.id)) }
+                }
+            }
+            item(key = "timeline") {
+                val notes by remember { app.database.habitDao().observeDayNotes(today - 60, today + 1) }.collectAsStateWithLifecycle(emptyList())
+                var showAll by remember { mutableStateOf(false) }
+                val timeline = remember(hs, tasks, goalTxns, notes) {
+                    com.hos.app.core.insights.GoalTimeline.build(
+                        (today - 60)..today,
+                        hs.map { st -> st.habit.name to { d: Long -> st.completedAt(d) } },
+                        tasks.mapNotNull { r -> r.task.completedAt?.let { r.task.title to Dates.dayOf(it) } },
+                        goalTxns.map { r ->
+                            val v = kotlin.math.round(r.txn.amountMinor * r.walletRate).toLong()
+                            Triple(r.txn.title.ifBlank { r.catName ?: "Record" }, if (r.txn.type == com.hos.app.core.database.TxnType.INCOME) v else -v, Dates.dayOf(r.txn.epochMillis))
+                        },
+                        notes.associate { it.epochDay to it.note },
+                    )
+                }
+                if (timeline.isNotEmpty()) Column {
+                    SectionTitle("Timeline · 60 days")
+                    (if (showAll) timeline else timeline.take(7)).forEach { d ->
+                        HosCard(Modifier.padding(bottom = 8.dp)) {
+                            Text(Dates.relativeDay(d.day), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                            if (d.habits.isNotEmpty()) Text("✓ " + d.habits.joinToString(", "), fontSize = 13.sp, color = color, modifier = Modifier.padding(top = 4.dp))
+                            d.tasks.forEach { Text("☑ $it", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(top = 2.dp)) }
+                            d.money.forEach { (title, amount) ->
+                                Text("${settings.money(amount, signed = true)} · $title", fontSize = 13.sp, color = if (amount < 0) c.terra else c.sage, modifier = Modifier.padding(top = 2.dp))
+                            }
+                            d.note?.let { Text("“$it”", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(top = 4.dp)) }
+                        }
+                    }
+                    if (timeline.size > 7) Text(
+                        if (showAll) "Show less" else "Show all ${timeline.size} days", fontSize = 13.sp, color = c.sage,
+                        modifier = Modifier.clickable { showAll = !showAll }.padding(8.dp),
+                    )
+                }
+            }
+            item { SectionTitle("Open tasks") }
+            if (open.isEmpty()) item { Text("No open tasks. Add tasks from a habit.", fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp)) }
+            items(open, key = { "t${it.task.id}" }) { row ->
+                Column(Modifier.padding(vertical = 3.dp)) {
+                    TaskRowContent(row, today, onToggle = { app.applicationScope.launch { app.tasks.complete(row.task) } }, onOpen = { nav.navigate(Routes.taskEdit(row.task.id)) })
+                }
             }
         }
     }
@@ -207,8 +291,9 @@ fun GoalEditorScreen(app: HosApplication, id: Long, thenHabit: Boolean, nav: Nav
     var dialog by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(id) { if (id != 0L) dao.goal(id)?.let { goal = it }; loaded = true }
 
+    val guardedBack = com.hos.app.ui.rememberDiscardGuard(goal, loaded) { nav.popBackStack() }
     Column(Modifier.fillMaxSize().background(c.bg).imePadding()) {
-        ScreenHeader(if (id == 0L) "New life goal" else "Edit goal", onBack = { nav.popBackStack() }) {
+        ScreenHeader(if (id == 0L) "New life goal" else "Edit goal", onBack = guardedBack) {
             if (id != 0L) IconAction(HosIcons.Trash, "Delete", { dialog = "delete" }, tint = c.terra)
         }
         if (!loaded) return@Column

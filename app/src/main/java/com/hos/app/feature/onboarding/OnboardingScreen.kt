@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.hos.app.feature.onboarding
 
+import com.hos.app.ui.CurrencyPicker
 import com.hos.app.ui.IconBadge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,6 +68,14 @@ fun OnboardingScreen(app: HosApplication) {
     var goalWhy by remember { mutableStateOf("") }
     var goalEmoji by remember { mutableStateOf("target") }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            scope.launch { app.prefs.set(Keys.backupTreeUri, uri.toString()) }
+        }
+    }
+
     fun finish() = scope.launch {
         val money = app.database.moneyDao()
         app.prefs.set(Keys.currencySymbol, symbol.ifBlank { "৳" })
@@ -70,6 +83,7 @@ fun OnboardingScreen(app: HosApplication) {
             money.upsertWallet(Wallet(name = walletName.ifBlank { "Cash" }, emoji = "wallet", color = 4, initialMinor = balance.toDoubleOrNull()?.let { Money.toMinor(it) } ?: 0))
         }
         if (goalTitle.isNotBlank()) app.database.habitDao().upsertGoal(LifeGoal(title = goalTitle.trim(), why = goalWhy.trim(), emoji = goalEmoji, color = 3))
+        app.prefs.set(Keys.autoBackup, true)
         app.prefs.set(Keys.hasSeenOnboarding, true)
     }
 
@@ -83,17 +97,25 @@ fun OnboardingScreen(app: HosApplication) {
                         Body("Your money, habits and tasks — together, offline, and calm. Habits grow from life goals; tasks can belong to habits.")
                         Spacer(Modifier.height(20.dp))
                         Text("Theme", color = c.dim, fontSize = 13.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                             listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark").forEach { (m, l) ->
                                 HosChip(l, settings.themeMode == m, { scope.launch { app.prefs.set(Keys.themeMode, m.name) } })
                             }
                         }
+                        Spacer(Modifier.height(20.dp))
+                        Text("Daily backup is on", color = c.dim, fontSize = 13.sp)
+                        Text(
+                            if (settings.backupTreeUri.isEmpty()) "Saved on this phone only. Pick a folder (e.g. Drive or SD card) so a lost phone doesn't lose your data."
+                            else "Saving to ${android.net.Uri.parse(settings.backupTreeUri).lastPathSegment?.substringAfterLast(':')?.ifBlank { null } ?: "your folder"}",
+                            fontSize = 13.sp, color = c.faint, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                        )
+                        PillButton(if (settings.backupTreeUri.isEmpty()) "Choose backup folder" else "Change folder", { pickFolder.launch(null) }, style = PillStyle.OUTLINE)
                     }
                     1 -> {
                         IconBadge("wallet", HosTheme.colors.sage, 80.dp)
                         Title("Your first wallet")
                         Body("Add more later — bank, bKash, savings. Home shows the total.")
-                        HosTextField(symbol, { symbol = it.take(4) }, "Currency symbol")
+                        CurrencyPicker("Currency", symbol, { symbol = it.symbol })
                         HosTextField(walletName, { walletName = it }, "Wallet name")
                         HosTextField(balance, { balance = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Current balance", keyboardType = KeyboardType.Decimal)
                     }
@@ -101,14 +123,14 @@ fun OnboardingScreen(app: HosApplication) {
                         IconBadge(goalEmoji, HosTheme.colors.sage, 80.dp)
                         Title("A life goal")
                         Body("What are you working toward? Every habit lives under a goal. You can skip this and add one later.")
-                        HosTextField(goalTitle, { goalTitle = it }, "e.g. Be healthy and strong")
+                        HosTextField(goalTitle, { goalTitle = it }, "Life goal", placeholder = "e.g. Be healthy and strong")
                         HosTextField(goalWhy, { goalWhy = it }, "Why it matters (optional)", singleLine = false)
                         IconPicker(goalEmoji) { goalEmoji = it }
                     }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).clearAndSetSemantics { contentDescription = "Page ${pager.currentPage + 1} of 3" }, horizontalArrangement = Arrangement.Center) {
             repeat(3) { i -> Box(Modifier.padding(4.dp).size(if (i == pager.currentPage) 10.dp else 7.dp).clip(CircleShape).background(if (i == pager.currentPage) c.sage else c.track)) }
         }
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {

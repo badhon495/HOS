@@ -3,7 +3,10 @@
 /.idea/
 /build/
 /app/build/
+/baselineprofile/build/
 .kotlin/
 *.apk
 *.aab
 *.iml
+*.jks
+*.keystore

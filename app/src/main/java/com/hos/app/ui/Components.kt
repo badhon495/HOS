@@ -5,7 +5,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,6 +34,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,7 +89,7 @@ fun ScreenHeader(
             Spacer(Modifier.width(8.dp))
         }
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-            Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.headingSemantics())
+            Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.headingSemantics())
             if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = c.dim)
         }
         actions()
@@ -122,6 +129,17 @@ fun HosCard(
             .padding(padding),
         content = content,
     )
+}
+
+/** True inside a [FormCard]: fields drop their outline so the card isn't a box inside a box. */
+private val LocalInFormCard = staticCompositionLocalOf { false }
+
+/** Card grouping editor fields and rows, with one shared inset so everything lines up on the same edges. */
+@Composable
+fun FormCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    CompositionLocalProvider(LocalInFormCard provides true) {
+        HosCard(modifier.padding(bottom = 4.dp), padding = 12.dp, content = content)
+    }
 }
 
 @Composable
@@ -171,7 +189,7 @@ fun PillButton(
             Icon(icon, null, tint = if (enabled) fg else c.faint, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, color = if (enabled) fg else c.faint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(text, color = if (enabled) fg else c.faint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -179,6 +197,7 @@ fun PillButton(
 fun HosChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color? = null, icon: String? = null) {
     val c = HosTheme.colors
     Row(
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(PillShape)
@@ -195,27 +214,33 @@ fun HosChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
             Icon(appIcon(icon), null, tint = color ?: c.dim, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(label, fontSize = 13.sp, color = if (selected) c.text else c.dim, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        Text(label, fontSize = 13.sp, color = if (selected) c.text else c.dim, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
     }
 }
 
 /** Segmented pill control (Records / Budgets / Stats, Expense / Income …). */
 @Composable
-fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, accents: List<Color>? = null) {
     val c = HosTheme.colors
-    Row(modifier.fillMaxWidth().clip(PillShape).background(c.surface).padding(4.dp)) {
+    // Large font scales: equal-width segments would split words, so let them size to their label and scroll.
+    val scroll = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+    Row(
+        modifier.fillMaxWidth().clip(PillShape).background(c.surface)
+            .then(if (scroll) Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier).padding(4.dp),
+    ) {
         options.forEachIndexed { i, label ->
             val sel = i == selected
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .weight(1f)
+                    .then(if (scroll) Modifier.padding(horizontal = 2.dp) else Modifier.weight(1f))
                     .clip(PillShape)
-                    .background(if (sel) c.card else Color.Transparent)
+                    .background(if (!sel) Color.Transparent else accents?.get(i)?.copy(alpha = 0.22f) ?: c.sageSoft)
+                    .then(if (sel) Modifier.border(1.dp, accents?.get(i) ?: c.sageMid, PillShape) else Modifier)
                     .clickable(role = Role.Tab) { onSelect(i) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 10.dp, horizontal = if (scroll) 14.dp else 0.dp),
             ) {
-                Text(label, fontSize = 13.sp, color = if (sel) c.text else c.dim, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                Text(label, maxLines = 1, softWrap = false, fontSize = 13.sp, color = if (sel) accents?.get(i) ?: c.text else c.dim, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
     }
@@ -242,7 +267,7 @@ fun ProgressRing(
             val arc = Size(this.size.width - s, this.size.height - s)
             val tl = Offset(s / 2, s / 2)
             drawArc(track, 0f, 360f, false, tl, arc, style = Stroke(s))
-            drawArc(color, -90f, 360f * fill, false, tl, arc, style = Stroke(s, cap = StrokeCap.Round))
+            drawArc(color, -90f, 360f * fill.value, false, tl, arc, style = Stroke(s, cap = StrokeCap.Round))
         }
         content()
     }
@@ -255,7 +280,7 @@ fun ProgressBar(progress: Float, modifier: Modifier = Modifier, color: Color = H
     Canvas(modifier.fillMaxWidth().height(height)) {
         val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = r)
-        if (fill > 0f) drawRoundRect(color, size = Size(size.width * fill, size.height), cornerRadius = r)
+        if (fill.value > 0f) drawRoundRect(color, size = Size(size.width * fill.value, size.height), cornerRadius = r)
     }
 }
 
@@ -293,18 +318,42 @@ fun HosTextField(
     singleLine: Boolean = true,
     keyboardType: KeyboardType = KeyboardType.Text,
     supporting: String? = null,
+    password: Boolean = false,
+    placeholder: String? = null,
 ) {
     val c = HosTheme.colors
+    val visual = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None
+    val keyboard = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType)
+    val labelText: @Composable () -> Unit = { Text(label) }
+    val hint: (@Composable () -> Unit)? = placeholder?.let { { Text(it, color = c.dim) } }
+    val support: (@Composable () -> Unit)? = supporting?.let { { Text(it) } }
+    if (LocalInFormCard.current) {
+        // Inside a card: a filled, borderless field (label inside) instead of a second outline.
+        androidx.compose.material3.TextField(
+            value = value, onValueChange = onValueChange, label = labelText, placeholder = hint,
+            singleLine = singleLine, minLines = if (singleLine) 1 else 2, shape = RoundedCornerShape(16.dp),
+            visualTransformation = visual, keyboardOptions = keyboard, keyboardActions = doneKeyboardActions(), supportingText = support,
+            colors = androidx.compose.material3.TextFieldDefaults.colors(
+                focusedContainerColor = c.bg, unfocusedContainerColor = c.bg, disabledContainerColor = c.bg,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                focusedLabelColor = c.sage, unfocusedLabelColor = c.dim, focusedTextColor = c.text, unfocusedTextColor = c.text, cursorColor = c.sage,
+            ),
+            modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+        )
+        return
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
+        label = labelText,
+        placeholder = hint,
         singleLine = singleLine,
         minLines = if (singleLine) 1 else 2,
         shape = RoundedCornerShape(18.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        visualTransformation = visual,
+        keyboardOptions = keyboard,
         keyboardActions = doneKeyboardActions(),
-        supportingText = supporting?.let { { Text(it) } },
+        supportingText = support,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = c.sage, unfocusedBorderColor = c.line, focusedLabelColor = c.sage,
             unfocusedLabelColor = c.dim, focusedTextColor = c.text, unfocusedTextColor = c.text, cursorColor = c.sage,
@@ -315,18 +364,19 @@ fun HosTextField(
 }
 
 @Composable
-fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null) {
+fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subtitle: String? = null, enabled: Boolean = true) {
     val c = HosTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clip(ListRowShape).clickable(role = Role.Switch) { onChange(!checked) }.padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().clip(ListRowShape).clickable(enabled = enabled, role = Role.Switch) { onChange(!checked) }.padding(vertical = 8.dp, horizontal = 4.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp, color = c.text)
+            Text(title, fontSize = 14.sp, color = if (enabled) c.text else c.faint)
             if (subtitle != null) Text(subtitle, fontSize = 12.sp, color = c.faint)
         }
         Switch(
-            checked = checked, onCheckedChange = onChange,
+            // Disabled shows off: the stored value is kept, but nothing it promises will happen.
+            checked = checked && enabled, onCheckedChange = onChange, enabled = enabled,
             colors = SwitchDefaults.colors(checkedTrackColor = c.sage, checkedThumbColor = c.onSage, uncheckedTrackColor = c.track, uncheckedBorderColor = c.line),
         )
     }
@@ -344,8 +394,65 @@ fun ValueRow(title: String, value: String, onClick: () -> Unit, icon: ImageVecto
             Icon(icon, null, tint = c.dim, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
         }
-        Text(title, fontSize = 14.sp, color = c.text, modifier = Modifier.weight(1f))
-        Text(value, fontSize = 14.sp, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Label and value each get at most half, so a long value (e.g. a goal title) ellipsizes instead of squeezing the label.
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = 14.sp, color = c.text, modifier = Modifier.weight(1f, fill = false))
+            Text(value, fontSize = 14.sp, color = c.dim, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp))
+        }
+    }
+}
+
+data class Currency(val code: String, val symbol: String, val name: String)
+
+val Currencies = listOf(
+    Currency("BDT", "৳", "Bangladeshi taka"),
+    Currency("USD", "$", "US dollar"),
+    Currency("EUR", "€", "Euro"),
+    Currency("GBP", "£", "British pound"),
+    Currency("INR", "₹", "Indian rupee"),
+    Currency("PKR", "Rs", "Pakistani rupee"),
+    Currency("NPR", "रू", "Nepalese rupee"),
+    Currency("LKR", "Rs", "Sri Lankan rupee"),
+    Currency("JPY", "¥", "Japanese yen"),
+    Currency("CNY", "¥", "Chinese yuan"),
+    Currency("KRW", "₩", "South Korean won"),
+    Currency("SAR", "﷼", "Saudi riyal"),
+    Currency("AED", "د.إ", "UAE dirham"),
+    Currency("QAR", "ر.ق", "Qatari riyal"),
+    Currency("KWD", "د.ك", "Kuwaiti dinar"),
+    Currency("MYR", "RM", "Malaysian ringgit"),
+    Currency("SGD", "S$", "Singapore dollar"),
+    Currency("IDR", "Rp", "Indonesian rupiah"),
+    Currency("THB", "฿", "Thai baht"),
+    Currency("PHP", "₱", "Philippine peso"),
+    Currency("TRY", "₺", "Turkish lira"),
+    Currency("RUB", "₽", "Russian ruble"),
+    Currency("CAD", "C$", "Canadian dollar"),
+    Currency("AUD", "A$", "Australian dollar"),
+    Currency("NZD", "NZ$", "New Zealand dollar"),
+    Currency("CHF", "Fr", "Swiss franc"),
+    Currency("BRL", "R$", "Brazilian real"),
+    Currency("MXN", "Mex$", "Mexican peso"),
+    Currency("ZAR", "R", "South African rand"),
+    Currency("NGN", "₦", "Nigerian naira"),
+    Currency("EGP", "E£", "Egyptian pound"),
+)
+
+/** A [ValueRow] that opens a dropdown of [Currencies]; [value] is whatever the row should show (symbol or code). */
+@Composable
+fun CurrencyPicker(title: String, value: String, onPick: (Currency) -> Unit) {
+    val c = HosTheme.colors
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Box {
+        ValueRow(title, value, { open = true })
+        androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = c.card, modifier = Modifier.heightIn(max = 360.dp)) {
+            Currencies.forEach { cur ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("${cur.symbol}  ${cur.code} · ${cur.name}", color = c.text) },
+                    onClick = { open = false; onPick(cur) },
+                )
+            }
+        }
     }
 }
 
@@ -391,11 +498,18 @@ fun IconPicker(selected: String, onSelect: (String) -> Unit) {
 fun Modifier.tapAndHold(onClick: () -> Unit, onLongClick: () -> Unit, label: String? = null): Modifier =
     combinedClickable(onClick = onClick, onLongClick = onLongClick, onClickLabel = label)
 
-/** Priority 1..4 → colour (P1 terra … P4 faint). */
+/** [size] that grows with the system font scale only up to [max]×, for text inside fixed-size cells that would clip otherwise. */
+@Composable
+fun cappedSp(size: Float, max: Float = 1.3f): androidx.compose.ui.unit.TextUnit {
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    return (size * minOf(scale, max) / scale).sp
+}
+
+/** Priority 1..4 → colour from the theme's own accents (P1 terra, P2 sage, P3 dim, P4 faint). */
 @Composable
 fun priorityColor(p: Int): Color {
     val c = HosTheme.colors
-    return when (p) { 1 -> c.terra; 2 -> Palette[1]; 3 -> Palette[6]; else -> c.faint }
+    return when (p) { 1 -> c.terra; 2 -> c.sage; 3 -> c.dim; else -> c.faint }
 }
 
 /** Returns a callback that asks for POST_NOTIFICATIONS (Android 13+) when not yet granted. */

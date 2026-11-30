@@ -41,9 +41,9 @@ import com.hos.app.core.habits.observeStats
 import com.hos.app.core.money.MoneySummary
 import com.hos.app.core.money.ReviewMath
 import com.hos.app.core.time.Dates
-import com.hos.app.feature.budget.BudgetCard
-import com.hos.app.feature.budget.BudgetProgress
-import com.hos.app.feature.budget.observeBudgetProgress
+import com.hos.app.feature.money.BudgetCard
+import com.hos.app.feature.money.BudgetProgress
+import com.hos.app.feature.money.observeBudgetProgress
 import com.hos.app.ui.HosCard
 import com.hos.app.ui.IconAction
 import com.hos.app.ui.HosIcons
@@ -60,6 +60,7 @@ import java.time.temporal.TemporalAdjusters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 
 private data class HabitLine(val name: String, val color: Int, val done: Int, val score: Double, val bestRun: Int)
 
@@ -96,79 +97,84 @@ fun ReviewScreen(app: HosApplication, yearArg: Int, nav: NavController) {
         value = withContext(Dispatchers.IO) { load(app, from.toEpochDay(), to.toEpochDay(), if (mode == 0) from.minusWeeks(1) else from.minusYears(1), today, mode == 1, isCurrent && mode == 0) }
     }
 
-    LazyColumn(Modifier.fillMaxSize().background(c.bg), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
-        item {
-            ScreenHeader(if (mode == 0) "Week in review" else "Year in review", onBack = { nav.popBackStack() })
-            Segmented(listOf("Week", "Year"), mode, { mode = it; offset = 0 })
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                IconAction(HosIcons.ChevronLeft, if (mode == 0) "Previous week" else "Previous year") { offset-- }
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                if (offset < 0) IconAction(HosIcons.ChevronRight, if (mode == 0) "Next week" else "Next year") { offset++ }
-                else Spacer(Modifier.width(48.dp))
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        ScreenHeader(if (mode == 0) "Week in review" else "Year in review", onBack = { nav.popBackStack() })
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
+            item {
+                Segmented(listOf("Week", "Year"), mode, { mode = it; offset = 0 })
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    IconAction(HosIcons.ChevronLeft, if (mode == 0) "Previous week" else "Previous year") { offset-- }
+                    Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    if (offset < 0) IconAction(HosIcons.ChevronRight, if (mode == 0) "Next week" else "Next year") { offset++ }
+                    else Spacer(Modifier.width(48.dp))
+                }
             }
-        }
-        val r = review ?: run { item { Text("Loading…", color = c.faint, modifier = Modifier.padding(16.dp)) }; return@LazyColumn }
+            val r = review ?: run { item { Text("Loading…", color = c.faint, modifier = Modifier.padding(16.dp)) }; return@LazyColumn }
+            if (mode == 0 && settings.geminiOn && settings.geminiCoach && settings.geminiKeySealed.isNotEmpty()) item(key = "coach") {
+                CoachCard(app, settings, r, from.toEpochDay(), to.toEpochDay(), today)
+            }
 
-        item { SectionTitle("Money") }
-        item {
-            HosCard {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Stat("Earned", settings.money(r.money.income), c.sage)
-                    Stat("Spent", settings.money(r.money.expense), c.terra)
-                    Stat("Kept", settings.money(r.money.income - r.money.expense, signed = true), c.text)
-                }
-                if (r.prevExpense > 0) {
-                    val change = ((r.money.expense - r.prevExpense) * 100 / r.prevExpense).toInt()
-                    Text(
-                        "Spending ${if (change >= 0) "up" else "down"} ${kotlin.math.abs(change)}% on the ${if (mode == 0) "week" else "year"} before",
-                        fontSize = 13.sp, color = if (change > 0) c.terra else c.sage, modifier = Modifier.padding(top = 10.dp),
-                    )
-                }
-                if (r.money.topCategories.isNotEmpty()) {
-                    Text("Where it went", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-                    val max = r.money.topCategories.first().minor.coerceAtLeast(1)
-                    r.money.topCategories.forEach { cat ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                            Text(cat.name, fontSize = 13.sp, color = c.text, modifier = Modifier.width(110.dp), maxLines = 1)
-                            ProgressBar(cat.minor.toFloat() / max, Modifier.weight(1f), paletteColor(cat.color ?: 0))
-                            Text(settings.money(cat.minor), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(start = 8.dp))
+            item { SectionTitle("Money") }
+            item {
+                HosCard {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Stat("Earned", settings.money(r.money.income), c.sage)
+                        Stat("Spent", settings.money(r.money.expense), c.terra)
+                        Stat("Kept", settings.money(r.money.income - r.money.expense, signed = true), c.text)
+                    }
+                    if (r.prevExpense > 0) {
+                        val change = ((r.money.expense - r.prevExpense) * 100 / r.prevExpense).toInt()
+                        Text(
+                            "Spending ${if (change >= 0) "up" else "down"} ${kotlin.math.abs(change)}% on the ${if (mode == 0) "week" else "year"} before",
+                            fontSize = 13.sp, color = if (change > 0) c.terra else c.sage, modifier = Modifier.padding(top = 10.dp),
+                        )
+                    }
+                    if (r.money.topCategories.isNotEmpty()) {
+                        Text("Where it went", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                        val max = r.money.topCategories.first().minor.coerceAtLeast(1)
+                        r.money.topCategories.forEach { cat ->
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+                                Text(cat.name, fontSize = 13.sp, color = c.text, modifier = Modifier.width(110.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                ProgressBar(cat.minor.toFloat() / max, Modifier.weight(1f), paletteColor(cat.color ?: 0))
+                                Text(settings.money(cat.minor), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(start = 8.dp))
+                            }
                         }
                     }
                 }
             }
-        }
-        if (mode == 1) item {
-            HosCard(Modifier.padding(top = 10.dp)) {
-                Text("Spending by month", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(bottom = 8.dp))
-                MonthBars(r.monthlyExpense, c.terra)
+            if (mode == 1) item {
+                HosCard(Modifier.padding(top = 10.dp)) {
+                    Text("Spending by month", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(bottom = 8.dp))
+                    MonthBars(r.monthlyExpense, c.terra)
+                }
             }
-        }
-        if (r.budgets.isNotEmpty()) {
-            item { SectionTitle("Budgets") }
-            r.budgets.forEach { p -> item(key = "b${p.budget.id}") { BudgetCard(p, settings, Modifier.padding(bottom = 8.dp)) { nav.navigate(Routes.budgetDetail(p.budget.id)) } } }
-        }
+            if (r.budgets.isNotEmpty()) {
+                item { SectionTitle("Budgets") }
+                r.budgets.forEach { p -> item(key = "b${p.budget.id}") { BudgetCard(p, settings, Modifier.padding(bottom = 8.dp)) { nav.navigate(Routes.budgetDetail(p.budget.id)) } } }
+            }
 
-        item { SectionTitle("Habits") }
-        item {
-            HosCard {
-                if (r.habits.isEmpty()) Text("No habits yet.", fontSize = 13.sp, color = c.faint)
-                r.habits.forEach { h ->
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 5.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text(h.name, fontSize = 14.sp, color = c.text)
-                            Text("${h.done} ${if (h.done == 1) "day" else "days"} done · longest run ${h.bestRun}", fontSize = 12.sp, color = c.faint)
+            item { SectionTitle("Habits") }
+            item {
+                HosCard {
+                    if (r.habits.isEmpty()) Text("No habits yet.", fontSize = 13.sp, color = c.faint)
+                    r.habits.forEach { h ->
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 5.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(h.name, fontSize = 14.sp, color = c.text)
+                                Text("${h.done} ${if (h.done == 1) "day" else "days"} done · longest run ${h.bestRun}", fontSize = 12.sp, color = c.faint)
+                            }
+                            Text("${(h.score * 100).toInt()}%", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = paletteColor(h.color))
                         }
-                        Text("${(h.score * 100).toInt()}%", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = paletteColor(h.color))
                     }
                 }
             }
-        }
 
-        item { SectionTitle("Tasks") }
-        item {
-            HosCard {
-                Text("${r.tasksDone} tasks completed", fontSize = 15.sp, color = c.text)
+            item { SectionTitle("Tasks") }
+            item {
+                HosCard {
+                    Text("${r.tasksDone} ${if (r.tasksDone == 1) "task" else "tasks"} completed", fontSize = 15.sp, color = c.text)
+                }
             }
         }
     }
@@ -215,4 +221,44 @@ private fun MonthBars(values: List<Long>, color: androidx.compose.ui.graphics.Co
         "JFMAMJJASOND".forEach { Text("$it", fontSize = 10.sp, color = c.faint, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
     }
     Spacer(Modifier.height(4.dp))
+}
+
+/** ✨ Weekly coach: sends only habit names and counts, tasks done, overdue count and average mood — no money, no notes. */
+@Composable
+private fun CoachCard(app: HosApplication, settings: AppSettings, r: Review, from: Long, to: Long, today: Long) {
+    val c = HosTheme.colors
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var note by androidx.compose.runtime.remember(from) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var error by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    HosCard(Modifier.padding(top = 8.dp)) {
+        Text("✨ Coach", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+        note?.let { Text(it, fontSize = 14.sp, color = c.text, modifier = Modifier.padding(top = 6.dp)) }
+        error?.let { Text(it, fontSize = 12.sp, color = c.terra, modifier = Modifier.padding(top = 6.dp)) }
+        com.hos.app.ui.PillButton(if (busy) "Thinking…" else if (note == null) "Coach me on this week" else "Ask again", {
+            if (busy) return@PillButton
+            busy = true; error = null
+            scope.launch {
+                val key = com.hos.app.core.backup.KeystoreBox.open(settings.geminiKeySealed)
+                if (key == null) error = "Gemini key couldn't be read — enter it again in Settings"
+                else {
+                    val days = (minOf(to, today + 1) - from).coerceAtLeast(1)
+                    val overdue = withContext(Dispatchers.IO) { app.database.taskDao().overdue(today).size }
+                    val moods = withContext(Dispatchers.IO) { app.database.habitDao().dayNotesBetween(from, to) }.filter { it.mood > 0 }
+                    val summary = buildString {
+                        appendLine("Week of ${Dates.shortDate(from)}, $days day(s) so far.")
+                        appendLine("Habits (days done out of $days, strength %, best run):")
+                        r.habits.forEach { appendLine("- ${it.name}: ${it.done}/$days, ${(it.score * 100).toInt()}%, best run ${it.bestRun}") }
+                        if (r.habits.isEmpty()) appendLine("- none yet")
+                        appendLine("Tasks completed: ${r.tasksDone}. Tasks overdue now: $overdue.")
+                        if (moods.isNotEmpty()) appendLine("Average mood: ${"%.1f".format(moods.map { it.mood }.average())} of 5 over ${moods.size} check-ins.")
+                    }
+                    runCatching { com.hos.app.core.ai.Gemini.coach(key, settings.geminiModel, summary) }
+                        .onSuccess { note = it }.onFailure { error = it.message ?: "Gemini didn't answer" }
+                    key.fill(' ')
+                }
+                busy = false
+            }
+        }, Modifier.padding(top = 8.dp), com.hos.app.ui.PillStyle.TONAL)
+    }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -42,10 +43,11 @@ import com.hos.app.core.database.LifeGoal
 import com.hos.app.core.datastore.AppSettings
 import com.hos.app.core.habits.HabitMath
 import com.hos.app.core.habits.HabitStats
-import com.hos.app.core.habits.observeStats
+import com.hos.app.core.habits.sharedStats
 import com.hos.app.core.time.Dates
 import com.hos.app.ui.ChoiceDialog
 import com.hos.app.ui.EmptyState
+import com.hos.app.ui.appIcon
 import com.hos.app.ui.HosChip
 import com.hos.app.ui.HosIcons
 import com.hos.app.ui.IconAction
@@ -58,6 +60,7 @@ import com.hos.app.ui.theme.ListRowShape
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -72,6 +75,7 @@ data class HabitsUiState(
     val goalFilter: Long? = null,
     val sort: HabitSort = HabitSort.PRIORITY,
     val showArchived: Boolean = false,
+    val hasArchived: Boolean = false,
 )
 
 private data class HabitsFilter(val goal: Long? = null, val sort: HabitSort = HabitSort.PRIORITY, val archived: Boolean = false)
@@ -81,7 +85,7 @@ class HabitsViewModel(private val app: HosApplication) : ViewModel() {
     private val filter = MutableStateFlow(HabitsFilter())
     private val dao = app.database.habitDao()
 
-    val state = combine(app.prefs.settings, dao.observeGoals(), dao.observeStats(today, includeArchived = true), filter) { s, goals, all, f ->
+    val state = combine(app.prefs.settings, dao.observeGoals(), dao.sharedStats(today, includeArchived = true), filter) { s, goals, all, f ->
         val list = all.filter { it.habit.isArchived == f.archived && (f.goal == null || it.habit.goalId == f.goal) }
         val sorted = when (f.sort) {
             HabitSort.PRIORITY -> list.sortedWith(compareBy({ it.habit.priority }, { it.habit.position }))
@@ -89,8 +93,8 @@ class HabitsViewModel(private val app: HosApplication) : ViewModel() {
             HabitSort.SCORE -> list.sortedByDescending { it.scoreToday }
             HabitSort.STATUS -> list.sortedWith(compareBy({ it.doneToday || !it.dueToday }, { it.habit.priority }))
         }
-        HabitsUiState(true, s, goals.filter { !it.isArchived }, sorted, f.goal, f.sort, f.archived)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HabitsUiState())
+        HabitsUiState(true, s, goals.filter { !it.isArchived }, sorted, f.goal, f.sort, f.archived, all.any { it.habit.isArchived })
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HabitsUiState())
 
     fun setGoal(id: Long?) { filter.value = filter.value.copy(goal = id) }
     fun setSort(s: HabitSort) { filter.value = filter.value.copy(sort = s) }
@@ -108,6 +112,8 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
     val c = HosTheme.colors
     var entry by remember { mutableStateOf<Pair<HabitStats, Long>?>(null) }
     var sortDialog by remember { mutableStateOf(false) }
+    var nowOnly by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val partNow = remember { currentPartOfDay() }
     val days = remember(vm.today) { (DAYS_SHOWN - 1 downTo 0).map { vm.today - it } }
 
     fun newHabit() {
@@ -117,14 +123,18 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
 
     Column(Modifier.fillMaxSize().background(c.bg)) {
         ScreenHeader("Habits", subtitle = if (s.showArchived) "Archived" else "${s.habits.count { it.doneToday }} of ${s.habits.count { it.dueToday }} done today") {
+            IconAction(appIcon("growth"), "Quit trackers & challenges") { nav.navigate(Routes.GROWTH) }
             IconAction(HosIcons.Target, "Life goals") { nav.navigate(Routes.GOALS) }
-            IconAction(HosIcons.Chart, "Sort") { sortDialog = true }
+            IconAction(HosIcons.Sort, "Sort") { sortDialog = true }
             IconAction(HosIcons.Plus, "New habit") { newHabit() }
         }
         if (s.goals.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-                item(key = "all") { HosChip("All", s.goalFilter == null, { vm.setGoal(null) }) }
-                items(s.goals, key = { it.id }) { g -> HosChip(g.title, s.goalFilter == g.id, { vm.setGoal(g.id) }, color = paletteColor(g.color), icon = g.emoji) }
+                if (!s.showArchived) item(key = "now") {
+                    HosChip("Now · ${timeOfDayNames[partNow]}", nowOnly, { nowOnly = !nowOnly }, chipSize, icon = "clock")
+                }
+                item(key = "all") { HosChip("All", s.goalFilter == null, { vm.setGoal(null) }, chipSize) }
+                items(s.goals, key = { it.id }) { g -> HosChip(g.title, s.goalFilter == g.id, { vm.setGoal(g.id) }, chipSize, color = paletteColor(g.color), icon = g.emoji) }
             }
         }
 
@@ -151,7 +161,7 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                         days.forEach { d ->
                             Text(
                                 if (d == vm.today) "Today" else Dates.weekdayLetter(d) + "\n" + Dates.date(d).dayOfMonth,
-                                fontSize = 10.sp, lineHeight = 12.sp, color = if (d == vm.today) c.text else c.faint, textAlign = TextAlign.Center,
+                                fontSize = com.hos.app.ui.cappedSp(10f), lineHeight = com.hos.app.ui.cappedSp(12f), maxLines = 2, softWrap = false, color = if (d == vm.today) c.text else c.faint, textAlign = TextAlign.Center,
                                 fontWeight = if (d == vm.today) FontWeight.SemiBold else FontWeight.Normal,
                                 modifier = Modifier.width(38.dp),
                             )
@@ -159,8 +169,19 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                     }
                 }
             }
-            items(s.habits, key = { it.habit.id }) { st ->
-                val goal = s.goals.firstOrNull { it.id == st.habit.goalId }
+            // "Now": what fits this part of the day and is still to do. Otherwise grouped by time of day once any habit has one.
+            val shown = if (nowOnly) s.habits.filter { (it.habit.timeOfDay == partNow || it.habit.timeOfDay == com.hos.app.core.database.TimeOfDay.ANY) && it.dueToday && !it.doneToday } else s.habits
+            if (nowOnly && shown.isEmpty() && s.habits.isNotEmpty()) item(key = "nowEmpty") {
+                Text("Nothing left for this ${timeOfDayNames[partNow].lowercase()}.", fontSize = 14.sp, color = c.dim, modifier = Modifier.padding(16.dp))
+            }
+            val grouped = !nowOnly && s.habits.any { it.habit.timeOfDay != com.hos.app.core.database.TimeOfDay.ANY }
+            val groups = if (grouped) listOf(1, 2, 3, 4, 0).map { part -> part to shown.filter { it.habit.timeOfDay == part } }.filter { it.second.isNotEmpty() } else listOf(-1 to shown)
+            groups.forEach { (part, list) ->
+            if (part >= 0) item(key = "part$part", contentType = "header") {
+                Text(if (part == 0) "Any time" else timeOfDayNames[part], fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.dim,
+                    modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
+            }
+            items(list, key = { it.habit.id }, contentType = { "habit" }) { st ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(ListRowShape).background(c.card)
@@ -170,7 +191,11 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(st.habit.name, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        HabitMeta(listOfNotNull(HabitMath.frequencyLabel(st.habit.freqNum, st.habit.freqDen), st.currentStreak.takeIf { it > 1 }?.let { "$it-day streak" }).joinToString(" · "))
+                        HabitMeta(listOfNotNull(
+                            HabitMath.frequencyLabel(st.habit),
+                            st.currentStreak.takeIf { it > 1 }?.let { "$it-day streak" },
+                            st.habit.freezes.takeIf { it > 0 }?.let { "❄ $it" },
+                        ).joinToString(" · "))
                     }
                     days.forEach { d ->
                         Box(Modifier.width(38.dp), contentAlignment = Alignment.Center) {
@@ -179,7 +204,8 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
                     }
                 }
             }
-            item(key = "archivedToggle") {
+            }
+            if (s.hasArchived || s.showArchived) item(key = "archivedToggle") {
                 Text(
                     if (s.showArchived) "Show active habits" else "Show archived",
                     color = c.sage, fontSize = 13.sp,
@@ -196,4 +222,14 @@ fun HabitsScreen(app: HosApplication, nav: NavController) {
     if (sortDialog) {
         ChoiceDialog("Sort habits", HabitSort.entries.map { it.label }, s.sort.ordinal, { vm.setSort(HabitSort.entries[it]) }, { sortDialog = false })
     }
+}
+
+// One width for the filter chips so the row reads as a set; longer labels still grow.
+private val chipSize = Modifier.widthIn(min = 112.dp)
+
+private val timeOfDayNames = listOf("Any time", "Morning", "Afternoon", "Evening", "Night")
+
+/** Night 9 pm to 5 am, morning until noon, afternoon until 5 pm, evening until 9 pm. */
+private fun currentPartOfDay(): Int = java.time.LocalTime.now().hour.let { h ->
+    when { h < 5 || h >= 21 -> com.hos.app.core.database.TimeOfDay.NIGHT; h < 12 -> com.hos.app.core.database.TimeOfDay.MORNING; h < 17 -> com.hos.app.core.database.TimeOfDay.AFTERNOON; else -> com.hos.app.core.database.TimeOfDay.EVENING }
 }

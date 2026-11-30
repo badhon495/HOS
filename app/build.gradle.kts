@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
@@ -5,6 +7,13 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.baselineprofile)
 }
+
+// OAuth web client id for the optional Google Drive backup, from local.properties (gitignored), same as dhikr.
+// Empty when not set up: the app still builds and Settings says Drive backup isn't configured.
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val driveWebClientId = localProps.getProperty("DRIVE_WEB_CLIENT_ID") ?: ""
 
 android {
     namespace = "com.hos.app"
@@ -15,14 +24,27 @@ android {
         // 26 (not dhikr's 24) so java.time is available without desugaring.
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
+        versionCode = 3
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "DRIVE_WEB_CLIENT_ID", "\"$driveWebClientId\"")
         androidResources.localeFilters += listOf("en")
+    }
+
+    // Release key from local.properties (gitignored). Without it, release builds come out unsigned.
+    val releaseStore = localProps.getProperty("RELEASE_STORE_FILE")
+    signingConfigs {
+        if (releaseStore != null) create("release") {
+            storeFile = file(releaseStore)
+            storePassword = localProps.getProperty("RELEASE_STORE_PASSWORD")
+            keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS")
+            keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -34,6 +56,8 @@ android {
             applicationIdSuffix = ".bench"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
+            // Lets simpleperf/Perfetto attach to this release-speed build; the real release stays non-profileable.
+            isProfileable = true
         }
     }
 
@@ -101,6 +125,10 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.google.id)
+    implementation(libs.play.services.auth)
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))
     implementation(libs.glance.appwidget)
@@ -109,7 +137,6 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
-    implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.core)
     debugImplementation(libs.compose.ui.tooling)

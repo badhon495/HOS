@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android cloud backup (Android 11 and below). Receipt photos are left out: past the 25 MB quota
+     the whole backup stops, database included. Local copies already live in noBackupFilesDir. -->
+<full-backup-content>
+    <exclude domain="file" path="receipts/" />
+</full-backup-content>

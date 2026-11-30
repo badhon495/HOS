@@ -3,4 +3,8 @@
     <!-- Mirror HosColorTokens.bg so no white flash before the first frame. -->
     <color name="window_background">#F5EAD8</color>
     <color name="ic_launcher_background">#F5EAD8</color>
+    <!-- Widget picker previews; API 31+ overrides with system colors. -->
+    <color name="widget_preview_bg">#F5EAD8</color>
+    <color name="widget_preview_text">#1F1B16</color>
+    <color name="widget_preview_dim">#6B6258</color>
 </resources>

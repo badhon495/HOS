@@ -22,7 +22,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import com.hos.app.feature.budget.defaultDay
+import com.hos.app.feature.money.defaultDay
+import com.hos.app.core.money.MoneyPeriod
+import com.hos.app.core.money.Insight
+import com.hos.app.core.money.Insights
+import com.hos.app.core.backup.BackupCrypto
+import org.junit.Assert.assertThrows
 
 class CoreLogicTest {
 
@@ -133,6 +138,61 @@ class CoreLogicTest {
         assertTrue(y.dueToday)
     }
 
+    @Test fun specificDaysSkipUnscheduledDays() {
+        // today = epoch day 20000, a Friday. Mon/Wed/Fri = bits 0, 2, 4.
+        val h = Habit(id = 1, goalId = 1, name = "run", scheduleDays = 0b10101)
+        assertTrue(HabitMath.isScheduled(h, today))
+        assertFalse(HabitMath.isScheduled(h, today - 1))
+        val s = HabitMath.compute(h, yes(0, 2, 4), today)
+        assertEquals(5, s.currentStreak) // Thu and Tue are off days, not breaks
+        val sat = HabitMath.compute(h, yes(0, 2, 4), today + 1)
+        assertFalse(sat.dueToday)
+        assertEquals(6, sat.currentStreak)
+        assertEquals("Mon, Wed, Fri", HabitMath.frequencyLabel(h))
+    }
+
+    @Test fun graduateAfter60DaysAt85Percent() {
+        val h = Habit(id = 1, goalId = 1, name = "read")
+        val most = (1..60).filter { it % 7 != 0 }.toIntArray() // 52 of the last 60
+        val s = HabitMath.compute(h, yes(*most), today)
+        assertTrue(HabitMath.canGraduate(s))
+        assertFalse(HabitMath.canGraduate(HabitMath.compute(h, yes(*(1..60).filter { it % 5 != 0 }.toIntArray()), today))) // 48
+        assertFalse(HabitMath.canGraduate(HabitMath.compute(h, yes(*(1..50).toList().toIntArray()), today))) // too new
+        val g = HabitMath.graduated(h, today)
+        assertEquals(7, g.freqDen)
+        assertEquals(1 shl 4, g.reminderDays) // today is a Friday
+    }
+
+    @Test fun quitMilestonesYearTotalAndUrges() {
+        val day = 86_400_000L
+        val now = com.hos.app.core.time.Dates.millis(LocalDate.of(2026, 3, 1).toEpochDay(), 12 * 60)
+        val q = com.hos.app.core.database.Quit(id = 1, name = "Smoking", startMillis = now - 7 * day - 1000)
+        assertEquals(7, com.hos.app.core.habits.QuitMath.reachedMilestone(q, now))
+        assertEquals(q.startMillis + 14 * day, com.hos.app.core.habits.QuitMath.nextMilestoneAt(q, now))
+        assertEquals("1 week", com.hos.app.core.habits.QuitMath.milestoneLabel(7))
+        assertEquals(0.5f to 14, com.hos.app.core.habits.QuitMath.milestoneProgress(q.copy(startMillis = now - 21 * day / 2), now))
+        assertNull(com.hos.app.core.habits.QuitMath.milestoneProgress(q.copy(startMillis = now - 400 * day), now))
+        assertNull(com.hos.app.core.habits.QuitMath.reachedMilestone(q, now + 2 * day)) // stale, between milestones
+        // Tracking since 1 Feb, one slip on 20 Feb: 28 days in Feb, minus the slip day.
+        val began = com.hos.app.core.time.Dates.millis(LocalDate.of(2026, 2, 1).toEpochDay(), 8 * 60)
+        val slipAt = com.hos.app.core.time.Dates.millis(LocalDate.of(2026, 2, 20).toEpochDay(), 22 * 60)
+        val slips = listOf(com.hos.app.core.database.QuitEvent(quitId = 1, atMillis = slipAt, kind = com.hos.app.core.database.QuitEventKind.SLIP, prevStartMillis = began))
+        assertEquals(27, com.hos.app.core.habits.QuitMath.cleanDaysThisYear(q.copy(startMillis = slipAt), slips, now))
+        val urges = (0 until 5).map { com.hos.app.core.database.QuitEvent(quitId = 1, atMillis = now - (20 - it) * day + 11 * 3_600_000L, intensity = 3, feeling = "Bored") }
+        assertTrue(com.hos.app.core.habits.QuitMath.urgeSummary(urges, now)!!.contains("when bored"))
+        assertNull(com.hos.app.core.habits.QuitMath.urgeSummary(urges.take(4), now))
+        // Slip resets moved savings for the new run.
+        assertEquals(0, com.hos.app.core.habits.QuitMath.relapse(q.copy(movedMinor = 500), now).movedMinor)
+    }
+
+    @Test fun timesPerDayCounter() {
+        val h = Habit(id = 1, goalId = 1, name = "water", kind = HabitKind.NUMERICAL, targetValue = 3.0, unit = HabitMath.COUNTER_UNIT)
+        assertTrue(HabitMath.isCounter(h))
+        assertFalse(HabitMath.compute(h, listOf(HabitEntry(1, today, 2000)), today).doneToday)
+        assertTrue(HabitMath.compute(h, listOf(HabitEntry(1, today, 3000)), today).doneToday)
+        assertEquals("3 times a day", HabitMath.frequencyLabel(h))
+    }
+
     @Test fun weeklyHabitFillsYesAuto() {
         val h = Habit(id = 1, goalId = 1, name = "gym", freqNum = 3, freqDen = 7)
         val s = HabitMath.compute(h, yes(2, 1, 0), today)
@@ -188,6 +248,14 @@ class CoreLogicTest {
         // Words that only look like dates stay in the title.
         p("Buy 2 apples in the sun").let { assertEquals("Buy 2 apples in the sun", it.title); assertNull(it.dueEpochDay) }
         p("Read every page").let { assertEquals("Read every page", it.title); assertNull(it.repeatUnit) }
+        // Start dates.
+        p("Tax return start friday").let { assertEquals("Tax return", it.title); assertEquals(sat + 6, it.startEpochDay); assertNull(it.dueEpochDay) }
+        p("Report starts on 3 dec due 10/12").let { assertEquals(LocalDate.of(2026, 12, 3).toEpochDay(), it.startEpochDay); assertEquals(LocalDate.of(2026, 12, 10).toEpochDay(), it.dueEpochDay) }
+        p("Essay starting from next week monday").let { assertEquals(sat + 7, it.startEpochDay); assertEquals(sat + 7, it.dueEpochDay) } // monday is before the start, so due moves up
+        p("Packing start tomorrow today").let { assertEquals(sat + 1, it.startEpochDay); assertEquals(sat + 1, it.dueEpochDay) } // due moves up to start
+        p("Call start friday 9am").let { assertEquals(sat + 6, it.dueEpochDay); assertEquals(9 * 60, it.dueMinute) } // time with no due → start day
+        p("Start gym").let { assertEquals("Start gym", it.title); assertNull(it.startEpochDay) }
+        p("Start the car monday").let { assertEquals("Start the car", it.title); assertNull(it.startEpochDay); assertEquals(sat + 2, it.dueEpochDay) }
     }
 
     @Test fun recurringTaskNextOccurrence() {
@@ -199,13 +267,232 @@ class CoreLogicTest {
         val fromDone = TaskRepository.nextOccurrence(t.copy(repeatFromCompletion = true), today = 103)!!
         assertEquals(110L, fromDone.dueEpochDay)
         assertNull(TaskRepository.nextOccurrence(t.copy(repeatUnit = null), 103))
+        // Start date keeps its gap to the due date.
+        assertEquals(105L, TaskRepository.nextOccurrence(t.copy(startEpochDay = 98), 103)!!.startEpochDay)
+        assertNull(n.startEpochDay)
     }
 
     @Test
     fun budgetMonthOpensOnTodayLastOrFirstDay() {
         val today = LocalDate.of(2026, 11, 29).toEpochDay()
-        assertEquals(today, defaultDay(LocalDate.of(2026, 11, 1), today))
-        assertEquals(LocalDate.of(2026, 10, 31).toEpochDay(), defaultDay(LocalDate.of(2026, 10, 1), today))
-        assertEquals(LocalDate.of(2026, 12, 1).toEpochDay(), defaultDay(LocalDate.of(2026, 12, 1), today))
+        fun open(m: LocalDate) = defaultDay(MoneyPeriod.start(m, 1), MoneyPeriod.end(m, 1), today)
+        assertEquals(today, open(LocalDate.of(2026, 11, 1)))
+        assertEquals(LocalDate.of(2026, 10, 31).toEpochDay(), open(LocalDate.of(2026, 10, 1)))
+        assertEquals(LocalDate.of(2026, 12, 1).toEpochDay(), open(LocalDate.of(2026, 12, 1)))
+    }
+
+    // ---- Payday months ----
+    @Test fun paydayPeriods() {
+        val nov = LocalDate.of(2026, 11, 1)
+        assertEquals(LocalDate.of(2026, 11, 25).toEpochDay(), MoneyPeriod.start(nov, 25))
+        assertEquals(LocalDate.of(2026, 12, 25).toEpochDay(), MoneyPeriod.end(nov, 25))
+        // 24 Nov belongs to the period that started 25 Oct; 25 Nov starts November's.
+        assertEquals(LocalDate.of(2026, 10, 1), MoneyPeriod.monthOf(LocalDate.of(2026, 11, 24).toEpochDay(), 25))
+        assertEquals(nov, MoneyPeriod.monthOf(LocalDate.of(2026, 11, 25).toEpochDay(), 25))
+        // Start day past February's end clamps to its last day.
+        assertEquals(LocalDate.of(2026, 2, 28).toEpochDay(), MoneyPeriod.start(LocalDate.of(2026, 2, 1), 30))
+        assertEquals(nov, MoneyPeriod.monthOf(LocalDate.of(2026, 11, 3).toEpochDay(), 1))
+    }
+
+    // ---- Rollover ----
+    @Test fun rolloverCarriesLastCycle() {
+        val start = LocalDate.of(2026, 10, 1).toEpochDay()
+        val b = Budget(name = "food", targetMinor = 1000, startEpochDay = start, rollover = true)
+        val nov = BudgetMath.cycle(b, LocalDate.of(2026, 11, 10).toEpochDay())!!
+        fun spend(day: LocalDate, amount: Long) = TxnRow(
+            Txn(type = TxnType.EXPENSE, amountMinor = amount, walletId = 1, epochMillis = com.hos.app.core.time.Dates.startOfDay(day.toEpochDay())),
+            null, null, null, "w", 1.0, null,
+        )
+        assertEquals(start, BudgetMath.loadFrom(b, nov))
+        val rows = listOf(spend(LocalDate.of(2026, 10, 5), 700), spend(LocalDate.of(2026, 11, 2), 200))
+        assertEquals(1300L, BudgetMath.limit(b, nov, rows)) // 300 left in October
+        assertEquals(200L, BudgetMath.cycleTotal(b, nov, rows))
+        val over = listOf(spend(LocalDate.of(2026, 10, 5), 1600))
+        assertEquals(400L, BudgetMath.limit(b, nov, over)) // overspent by 600
+        assertEquals(1000L, BudgetMath.limit(b.copy(rollover = false), nov, rows))
+        val first = BudgetMath.cycle(b, start)!!
+        assertEquals(1000L, BudgetMath.limit(b, first, rows)) // no earlier cycle
+    }
+
+    // ---- Insights ----
+    @Test fun spendingInsights() {
+        fun e(amount: Long, cat: String, title: String = "") =
+            TxnRow(Txn(type = TxnType.EXPENSE, amountMinor = amount, walletId = 1, title = title, epochMillis = 0), cat, null, null, "w", 1.0, null)
+        val now = listOf(e(3500, "Food"), e(1000, "Bus"), e(500, "Food", "Cake"))
+        val before = listOf(e(2000, "Food"), e(1000, "Bus"))
+        val out = Insights.compute(now, before, todaySpent = 600, usualDaily = 200)
+        assertEquals(Insight.TodayHigh(600, 200), out[0])
+        assertEquals(Insight.TotalChange(66, 5000, 3000), out[1])
+        assertEquals(Insight.CategoryChange("Food", 100, 4000, 2000), out[2])
+        assertTrue(out.none { it is Insight.CategoryChange && it.category == "Bus" }) // unchanged
+        assertTrue(Insights.compute(emptyList(), emptyList(), 0, 0).isEmpty())
+    }
+
+    // ---- Encrypted backup ----
+    @Test fun backupEncryptionRoundTrip() {
+        val plain = "{\"app\":\"HOS\"}".toByteArray()
+        val enc = BackupCrypto.encrypt(plain, "s3cret".toCharArray())
+        assertTrue(BackupCrypto.isEncrypted(enc))
+        assertFalse(BackupCrypto.isEncrypted(plain))
+        assertFalse(String(enc).contains("HOS\""))
+        assertTrue(plain.contentEquals(BackupCrypto.decrypt(enc, "s3cret".toCharArray())))
+        assertThrows(BackupCrypto.WrongPassword::class.java) { BackupCrypto.decrypt(enc, "wrong".toCharArray()) }
+    }
+
+    // ---- Habit reward ----
+    @Test fun rewardDoneValue() {
+        val yn = Habit(id = 1, goalId = 1, name = "x")
+        assertTrue(HabitMath.isDoneValue(yn, EntryValue.YES_MANUAL))
+        assertFalse(HabitMath.isDoneValue(yn, EntryValue.SKIP))
+        assertFalse(HabitMath.isDoneValue(yn, null))
+        val smoke = Habit(id = 2, goalId = 1, name = "cigarettes", kind = HabitKind.NUMERICAL, targetType = com.hos.app.core.database.TargetType.AT_MOST, targetValue = 0.0)
+        assertTrue(HabitMath.isDoneValue(smoke, 0))
+        assertFalse(HabitMath.isDoneValue(smoke, 2_000))
+        val read = Habit(id = 3, goalId = 1, name = "read", kind = HabitKind.NUMERICAL, targetValue = 10.0)
+        assertTrue(HabitMath.isDoneValue(read, 10_000))
+        assertFalse(HabitMath.isDoneValue(read, 9_000))
+    }
+
+    // ---- Subscriptions ----
+    @Test fun monthlyEquivalents() {
+        assertEquals(1200L, BudgetMath.monthlyEquivalent(1200, PeriodUnit.MONTH, 1))
+        assertEquals(100L, BudgetMath.monthlyEquivalent(1200, PeriodUnit.YEAR, 1))
+        assertEquals(435L, BudgetMath.monthlyEquivalent(100, PeriodUnit.WEEK, 1))
+        assertEquals(600L, BudgetMath.monthlyEquivalent(1200, PeriodUnit.MONTH, 2))
+    }
+
+    // ---- Net worth ----
+    @Test fun netWorthHistory() {
+        val cash = com.hos.app.core.database.Wallet(id = 1, name = "Cash", initialMinor = 1000)
+        val save = com.hos.app.core.database.Wallet(id = 2, name = "Save", kind = com.hos.app.core.database.WalletKind.SAVINGS)
+        val hidden = com.hos.app.core.database.Wallet(id = 3, name = "Old", initialMinor = 9999, isHidden = true)
+        val txns = listOf(
+            Txn(type = TxnType.EXPENSE, amountMinor = 200, walletId = 1, epochMillis = 10),
+            Txn(type = TxnType.TRANSFER, amountMinor = 300, walletId = 1, toWalletId = 2, epochMillis = 20),
+            Txn(type = TxnType.INCOME, amountMinor = 50, walletId = 3, epochMillis = 5),
+        )
+        val debts = listOf(com.hos.app.core.database.Debt(person = "R", amountMinor = 100, iOwe = false, createdAt = 15, settledAt = 25))
+        val pts = com.hos.app.core.money.NetWorth.history(listOf(cash, save, hidden), txns, debts, listOf(0, 16, 21, 30))
+        assertEquals(listOf(1000L, 800L, 500L, 500L), pts.map { it.available })
+        assertEquals(listOf(0L, 0L, 300L, 300L), pts.map { it.savings })
+        assertEquals(listOf(0L, 100L, 100L, 0L), pts.map { it.debts })
+        assertEquals(900L, pts[1].total)
+    }
+
+    // ---- Check-in mood pattern ----
+    @Test fun moodPatternNeedsEnoughDays() {
+        val h = Habit(id = 1, goalId = 1, name = "walk")
+        val stats = HabitMath.compute(h, yes(0, 1, 2), today)
+        fun n(daysAgo: Int, mood: Int) = com.hos.app.core.database.DayNote(today - daysAgo, mood)
+        val notes = listOf(n(0, 5), n(1, 4), n(2, 4), n(3, 2), n(4, 3), n(5, 2))
+        val (on, off) = com.hos.app.feature.checkin.moodPattern(stats, notes)!!
+        assertEquals(13.0 / 3, on, 1e-9)
+        assertEquals(7.0 / 3, off, 1e-9)
+        assertNull(com.hos.app.feature.checkin.moodPattern(stats, notes.take(4)))
+    }
+
+    // ---- Safe to spend / forecast ----
+    @Test fun forecastToPayday() {
+        val day0 = 20_000L
+        fun at(d: Long) = com.hos.app.core.time.Dates.startOfDay(d) + 9 * 3_600_000L
+        val rent = com.hos.app.core.database.RecurringTxn(id = 1, type = TxnType.EXPENSE, amountMinor = 3000, walletId = 1, nextMillis = at(day0 + 3))
+        val salary = com.hos.app.core.database.RecurringTxn(id = 2, type = TxnType.INCOME, amountMinor = 9000, walletId = 1, nextMillis = at(day0 + 20))
+        val f = com.hos.app.core.money.Forecasts.compute(available = 5000, today = day0, paydayExclusive = day0 + 10, recurring = listOf(rent, salary), usualDaily = 300)
+        assertEquals(10L, f.daysLeft)
+        assertEquals(3000L, f.billsDue) // salary falls after payday
+        assertEquals(200L, f.safePerDay) // (5000 - 3000) / 10
+        assertEquals(5000L - 3000 - 3000, f.endBalance)
+        assertEquals(day0 + 6, f.shortOn) // 5000-3000(rent)-7*300 < 0 on day 6
+        assertEquals(-1000L, f.lowest)
+        val rich = com.hos.app.core.money.Forecasts.compute(50_000, day0, day0 + 10, emptyList(), 300)
+        assertNull(rich.shortOn)
+        assertEquals(5000L, rich.safePerDay)
+    }
+
+    // ---- Goal progress / debts ----
+    @Test fun goalProgressSkipsUnusedParts() {
+        val p = com.hos.app.core.habits.GoalProgress.of(listOf(0.5, 0.7), tasksDone = 1, tasksTotal = 4, saved = 0, savingGoal = 0)
+        assertEquals(0.6, p.habits!!, 1e-9)
+        assertEquals(0.25, p.tasks!!, 1e-9)
+        assertNull(p.savings)
+        assertEquals(0.425, p.overall, 1e-9)
+        assertEquals(1.0, com.hos.app.core.habits.GoalProgress.of(emptyList(), 0, 0, 900, 500).overall, 1e-9)
+        assertEquals(0.0, com.hos.app.core.habits.GoalProgress.of(emptyList(), 0, 0, 0, 0).overall, 1e-9)
+        val d = com.hos.app.core.database.Debt(person = "R", amountMinor = 500, iOwe = false, paidMinor = 200)
+        assertEquals(300L, d.remainingMinor)
+        assertEquals(0L, d.copy(paidMinor = 900).remainingMinor)
+    }
+
+    // ---- Auto habits ----
+    @Test fun autoHabitRules() {
+        fun r(type: Int, amount: Long, cat: Long? = null, wallet: Long = 1, to: Long? = null) =
+            TxnRow(Txn(type = type, amountMinor = amount, walletId = wallet, toWalletId = to, categoryId = cat, epochMillis = 0), null, null, null, "w", 1.0, null)
+        val A = com.hos.app.core.habits.AutoRule
+        val noFood = Habit(id = 1, goalId = 1, name = "No eating out", autoRule = A.NO_SPEND_CATEGORY, autoCategoryId = 3)
+        assertEquals(true, A.evaluate(noFood, listOf(r(TxnType.EXPENSE, 100, cat = 4)), emptySet(), isToday = false))
+        assertEquals(false, A.evaluate(noFood, listOf(r(TxnType.EXPENSE, 100, cat = 3)), emptySet(), isToday = true))
+        assertNull(A.evaluate(noFood, emptyList(), emptySet(), isToday = true))
+        val save = Habit(id = 2, goalId = 1, name = "Save", autoRule = A.SAVE)
+        assertEquals(true, A.evaluate(save, listOf(r(TxnType.TRANSFER, 50, wallet = 1, to = 9)), setOf(9L), isToday = true))
+        assertEquals(false, A.evaluate(save, emptyList(), setOf(9L), isToday = false))
+        val under = Habit(id = 3, goalId = 1, name = "Under 500", autoRule = A.SPEND_UNDER, autoAmountMinor = 500)
+        assertEquals(true, A.evaluate(under, listOf(r(TxnType.EXPENSE, 300), r(TxnType.INCOME, 9000)), emptySet(), isToday = false))
+        assertEquals(false, A.evaluate(under, listOf(r(TxnType.EXPENSE, 600)), emptySet(), isToday = true))
+    }
+
+    // ---- Patterns ----
+    @Test fun patternsNeedEnoughDaysAndAGap() {
+        val days = (1L..20L).toList()
+        val gymDays = (1L..10L).toSet()
+        val spend = days.associateWith { if (it in gymDays) 100L else 300L }
+        val moods = days.associateWith { if (it in gymDays) 4 else 2 }
+        val found = com.hos.app.core.insights.Patterns.find(days, spend, listOf("Gym" to { d: Long -> d in gymDays }), moods)
+        assertTrue(found.contains(com.hos.app.core.insights.Pattern.HabitSpend("Gym", 100, 300)))
+        assertTrue(found.contains(com.hos.app.core.insights.Pattern.HabitMood("Gym", 4.0, 2.0)))
+        assertTrue(found.contains(com.hos.app.core.insights.Pattern.MoodSpend(100, 300)))
+        val few = com.hos.app.core.insights.Patterns.find(days.take(6), spend, listOf("Gym" to { d: Long -> d in gymDays }), emptyMap())
+        assertTrue(few.isEmpty()) // 6 done, 0 missed days: not enough
+    }
+
+    @Test fun moodInsightsIncludeTasksAndReadWell() {
+        val days = (1L..20L).toList()
+        val moods = days.associateWith { if (it <= 10) 4 else 2 }
+        val tasks = (1L..10L).associateWith { 2 }
+        val found = com.hos.app.core.insights.Patterns.find(days, emptyMap(), emptyList(), moods, tasksDone = tasks)
+        assertTrue(found.contains(com.hos.app.core.insights.Pattern.TasksMood(4.0, 2.0)))
+        // Without task data the task pattern is never claimed.
+        assertFalse(com.hos.app.core.insights.Patterns.find(days, emptyMap(), emptyList(), moods).any { it is com.hos.app.core.insights.Pattern.TasksMood })
+        assertEquals("Your mood is higher on days you walk (4.2 vs 3.1).", com.hos.app.feature.checkin.moodLine("you walk", 4.2, 3.1))
+        assertEquals("You spend 40% more on bad-mood days (700 vs 500 a day).", com.hos.app.feature.checkin.spendLine(500, 700) { it.toString() })
+    }
+
+    // ---- Goal timeline / plan suggestions / home layout ----
+    @Test fun goalTimelineAndPlanSuggestions() {
+        val tl = com.hos.app.core.insights.GoalTimeline.build(
+            1L..5L, listOf("Run" to { d: Long -> d == 2L || d == 4L }), listOf("Buy shoes" to 4L), listOf(Triple("Gym fee", -500L, 3L)),
+            mapOf(4L to "felt strong", 5L to "lazy day"),
+        )
+        assertEquals(listOf(4L, 3L, 2L), tl.map { it.day })
+        assertEquals("felt strong", tl[0].note)
+        assertEquals(listOf("Buy shoes"), tl[0].tasks)
+
+        val t = listOf(
+            Task(id = 1, title = "later", dueEpochDay = 200, priority = 1),
+            Task(id = 2, title = "overdue", dueEpochDay = 90, priority = 3),
+            Task(id = 3, title = "today p1", dueEpochDay = 100, priority = 1),
+            Task(id = 4, title = "today p2", dueEpochDay = 100, priority = 2),
+            Task(id = 5, title = "today p4", dueEpochDay = 100, priority = 4),
+        )
+        assertEquals(listOf(2L, 3L, 4L), com.hos.app.feature.plan.PlanSuggest.tasks(t, 100))
+
+        val s = com.hos.app.core.datastore.AppSettings(homeOrder = "tasks,balance", homeHidden = "recent", disabledFeatures = "forecast")
+        val cards = com.hos.app.feature.home.HomeCard.ordered(s)
+        assertEquals(com.hos.app.feature.home.HomeCard.TASKS, cards[0])
+        assertEquals(com.hos.app.feature.home.HomeCard.entries.size, cards.size)
+        val visible = com.hos.app.feature.home.HomeCard.visible(s)
+        assertFalse(com.hos.app.feature.home.HomeCard.RECENT in visible)
+        assertFalse(com.hos.app.feature.home.HomeCard.FORECAST in visible)
+        assertFalse(s.on(com.hos.app.core.datastore.Feature.FORECAST))
+        assertTrue(s.on(com.hos.app.core.datastore.Feature.DEBTS))
     }
 }

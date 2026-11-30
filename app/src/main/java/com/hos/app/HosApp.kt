@@ -58,13 +58,13 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.hos.app.core.datastore.AppSettings
-import com.hos.app.feature.budget.BudgetDetailScreen
-import com.hos.app.feature.budget.BudgetEditorScreen
-import com.hos.app.feature.budget.BudgetScreen
-import com.hos.app.feature.budget.CategoriesScreen
-import com.hos.app.feature.budget.RecurringScreen
-import com.hos.app.feature.budget.TxnEditorScreen
-import com.hos.app.feature.budget.WalletsScreen
+import com.hos.app.feature.money.BudgetDetailScreen
+import com.hos.app.feature.money.BudgetEditorScreen
+import com.hos.app.feature.money.MoneyScreen
+import com.hos.app.feature.money.CategoriesScreen
+import com.hos.app.feature.money.RecurringScreen
+import com.hos.app.feature.money.TxnEditorScreen
+import com.hos.app.feature.money.WalletsScreen
 import com.hos.app.feature.habits.GoalEditorScreen
 import com.hos.app.feature.habits.GoalDetailScreen
 import com.hos.app.feature.tasks.FocusScreen
@@ -91,18 +91,22 @@ import com.hos.app.ui.theme.PillShape
 
 object Routes {
     const val HOME = "home"
-    const val BUDGET = "budget"
+    const val MONEY = "money"
     const val HABITS = "habits"
     const val TASKS = "tasks"
     const val SETTINGS = "settings"
 
-    const val TXN = "txn?id={id}&type={type}"
-    fun txn(id: Long = 0, type: Int = 0) = "txn?id=$id&type=$type"
+    const val TXN = "txn?id={id}&type={type}&amount={amount}&title={title}&wallet={wallet}"
+    /** [amount], [title] and [wallet] prefill a new record (e.g. from a quick-entry box). */
+    fun txn(id: Long = 0, type: Int = 0, amount: Long = 0, title: String = "", wallet: Long = 0) =
+        "txn?id=$id&type=$type&amount=$amount&title=${android.net.Uri.encode(title)}&wallet=$wallet"
     const val WALLETS = "wallets"
     const val CATEGORIES = "categories"
     const val RECURRING = "recurring"
     const val BUDGET_EDIT = "budgetEdit?id={id}"
     fun budgetEdit(id: Long = 0) = "budgetEdit?id=$id"
+    const val DEBT_EDIT = "debtEdit?id={id}"
+    fun debtEdit(id: Long = 0) = "debtEdit?id=$id"
     const val BUDGET_DETAIL = "budgetDetail/{id}"
     fun budgetDetail(id: Long) = "budgetDetail/$id"
 
@@ -112,6 +116,12 @@ object Routes {
     const val GOAL_DETAIL = "goal/{id}"
     fun goalDetail(id: Long) = "goal/$id"
     const val SEARCH = "search"
+    const val MOODS = "moods"
+    const val GROWTH = "growth"
+    const val HOME_LAYOUT = "homeLayout"
+    const val ROUTINES = "routines"
+    const val PLAN = "plan/{day}"
+    fun plan(day: Long) = "plan/$day"
     const val REVIEW = "review?year={year}"
     fun review(year: Int = 0) = "review?year=$year" // 0 = this week
     const val FOCUS = "focus/{id}"
@@ -124,7 +134,7 @@ object Routes {
     const val TASK_EDIT = "taskEdit?id={id}&habitId={habitId}"
     fun taskEdit(id: Long = 0, habitId: Long = 0) = "taskEdit?id=$id&habitId=$habitId"
 
-    val tabs = listOf(HOME, BUDGET, HABITS, TASKS, SETTINGS)
+    val tabs = listOf(HOME, MONEY, HABITS, TASKS, SETTINGS)
 }
 
 private val longArg = { name: String -> navArgument(name) { type = NavType.LongType; defaultValue = 0L } }
@@ -162,10 +172,12 @@ fun HosApp(
             when (pendingOpen) {
                 MainActivity.OPEN_HABITS -> nav.navigate(Routes.HABITS) { launchSingleTop = true }
                 MainActivity.OPEN_TASKS -> nav.navigate(Routes.TASKS) { launchSingleTop = true }
-                MainActivity.OPEN_BUDGET -> nav.navigate(Routes.BUDGET) { launchSingleTop = true }
+                MainActivity.OPEN_MONEY -> nav.navigate(Routes.MONEY) { launchSingleTop = true }
                 MainActivity.OPEN_SPEND -> nav.navigate(Routes.txn(type = 0))
                 MainActivity.OPEN_NEW_TASK -> nav.navigate(Routes.taskEdit())
                 MainActivity.OPEN_REVIEW -> nav.navigate(Routes.review())
+                MainActivity.OPEN_HOME -> nav.navigate(Routes.HOME) { launchSingleTop = true }
+                else -> if (pendingOpen.startsWith("txn?") || pendingOpen.startsWith("plan/") || pendingOpen == Routes.GROWTH) nav.navigate(pendingOpen)
             }
             onPendingOpenConsumed()
         }
@@ -200,17 +212,22 @@ fun HosApp(
                 ) {
                     val back: () -> Unit = { nav.popBackStack() }
                     composable(Routes.HOME) { HomeScreen(app, nav) }
-                    composable(Routes.BUDGET) { BudgetScreen(app, nav) }
+                    composable(Routes.MONEY) { MoneyScreen(app, nav) }
                     composable(Routes.HABITS) { HabitsScreen(app, nav) }
                     composable(Routes.TASKS) { TasksScreen(app, nav) }
                     composable(Routes.SETTINGS) { SettingsScreen(app, nav) }
 
-                    composable(Routes.TXN, listOf(longArg("id"), navArgument("type") { type = NavType.IntType; defaultValue = 0 })) {
-                        TxnEditorScreen(app, it.arguments!!.getLong("id"), it.arguments!!.getInt("type"), back)
+                    composable(Routes.TXN, listOf(
+                        longArg("id"), navArgument("type") { type = NavType.IntType; defaultValue = 0 }, longArg("amount"), longArg("wallet"),
+                        navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                    )) {
+                        val a = it.arguments!!
+                        TxnEditorScreen(app, a.getLong("id"), a.getInt("type"), back, a.getLong("amount"), a.getString("title").orEmpty(), a.getLong("wallet"))
                     }
                     composable(Routes.WALLETS) { WalletsScreen(app, back) }
                     composable(Routes.CATEGORIES) { CategoriesScreen(app, back) }
-                    composable(Routes.RECURRING) { RecurringScreen(app, back) }
+                    composable(Routes.RECURRING) { RecurringScreen(app, back) { nav.navigate(Routes.txn()) } }
+                    composable(Routes.DEBT_EDIT, listOf(longArg("id"))) { com.hos.app.feature.money.DebtEditorScreen(app, it.arguments!!.getLong("id"), back) }
                     composable(Routes.BUDGET_EDIT, listOf(longArg("id"))) { BudgetEditorScreen(app, it.arguments!!.getLong("id"), back) }
                     composable(Routes.BUDGET_DETAIL, listOf(longArg("id"))) { BudgetDetailScreen(app, it.arguments!!.getLong("id"), nav) }
 
@@ -222,6 +239,11 @@ fun HosApp(
                         HabitEditorScreen(app, it.arguments!!.getLong("id"), it.arguments!!.getLong("goalId"), back)
                     }
                     composable(Routes.SEARCH) { SearchScreen(app, nav) }
+                    composable(Routes.HOME_LAYOUT) { com.hos.app.feature.home.HomeLayoutScreen(app, back) }
+                    composable(Routes.GROWTH) { com.hos.app.feature.habits.GrowthScreen(app, back) }
+                    composable(Routes.MOODS) { com.hos.app.feature.checkin.MoodCalendarScreen(app, back) }
+                    composable(Routes.ROUTINES) { com.hos.app.feature.tasks.RoutinesScreen(app, back) }
+                    composable(Routes.PLAN, listOf(longArg("day"))) { com.hos.app.feature.plan.PlanScreen(app, it.arguments!!.getLong("day"), back) }
                     composable(Routes.REVIEW, listOf(navArgument("year") { type = NavType.IntType; defaultValue = 0 })) {
                         ReviewScreen(app, it.arguments!!.getInt("year"), nav)
                     }
@@ -284,7 +306,7 @@ private fun HosBottomNav(nav: NavController) {
     val items: List<Triple<String, String, ImageVector>> = remember {
         listOf(
             Triple(Routes.HOME, "Home", HosIcons.Home),
-            Triple(Routes.BUDGET, "Budget", HosIcons.Wallet),
+            Triple(Routes.MONEY, "Money", HosIcons.Wallet),
             Triple(Routes.HABITS, "Habits", HosIcons.Habits),
             Triple(Routes.TASKS, "Tasks", HosIcons.Tasks),
             Triple(Routes.SETTINGS, "Settings", HosIcons.Settings),
@@ -319,8 +341,9 @@ private fun HosBottomNav(nav: NavController) {
                             // and leaves Home's lifecycle stopped, so its flows freeze.
                             if (route == Routes.HOME) nav.popBackStack(Routes.HOME, inclusive = false)
                             else nav.navigate(route) {
-                                popUpTo(nav.graph.findStartDestination().id)
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
+                                restoreState = true
                             }
                         }
                     }

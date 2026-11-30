@@ -7,10 +7,17 @@ import com.hos.app.core.database.HabitEntry
 import com.hos.app.core.database.HabitKind
 import com.hos.app.core.database.TargetType
 import com.hos.app.core.database.HabitDao
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -44,7 +51,7 @@ class HabitStats(
     val dueToday: Boolean
         get() = when (todayRaw?.value) {
             EntryValue.SKIP -> false
-            else -> doneToday || habit.kind == HabitKind.NUMERICAL || computedAt(today) != EntryValue.YES_AUTO
+            else -> HabitMath.isScheduled(habit, today) && (doneToday || habit.kind == HabitKind.NUMERICAL || computedAt(today) != EntryValue.YES_AUTO)
         }
 
     /** Streak still alive: ends today, or yesterday when today isn't done yet. */
@@ -64,6 +71,41 @@ class HabitStats(
 object HabitMath {
 
     private data class Interval(val begin: Long, val center: Long, val end: Long)
+
+    /** Whether a single day's own entry counts as done (used for per-day savings rewards). */
+    fun isDoneValue(habit: Habit, value: Int?): Boolean = when {
+        value == null || value == EntryValue.UNKNOWN -> false
+        habit.kind != HabitKind.NUMERICAL -> value == EntryValue.YES_MANUAL
+        value < 0 -> false
+        habit.targetType == TargetType.AT_LEAST -> value / 1000.0 >= habit.targetValue
+        else -> value / 1000.0 <= habit.targetValue
+    }
+
+    /** Whether [day] is one of the habit's scheduled weekdays (epoch day 0 was a Thursday). */
+    fun isScheduled(habit: Habit, day: Long): Boolean = habit.scheduleDays and (1 shl Math.floorMod(day + 3, 7)) != 0
+
+    /** "Times per day" habits: measurable, at least N, counted in "times"; a tap adds one. */
+    fun isCounter(habit: Habit): Boolean =
+        habit.kind == HabitKind.NUMERICAL && habit.targetType == TargetType.AT_LEAST && habit.unit == COUNTER_UNIT
+    const val COUNTER_UNIT = "times"
+
+    /**
+     * "Graduate" (fade the app out, not the habit): a plain daily yes/no habit tracked 60+ days and
+     * done on 85%+ of the last 60 can move to a once-a-week check.
+     */
+    fun canGraduate(s: HabitStats): Boolean {
+        val h = s.habit
+        if (h.isArchived || h.kind != HabitKind.YES_NO || h.freqNum != 1 || h.freqDen != 1 || h.scheduleDays and 127 != 127) return false
+        if (s.from > s.today - GRADUATE_DAYS) return false
+        val done = (s.today - GRADUATE_DAYS until s.today).count { s.computedAt(it) == EntryValue.YES_MANUAL }
+        return done >= GRADUATE_DAYS * 0.85
+    }
+
+    /** Once a week from now on; a reminder, if set, fires only on today's weekday. */
+    fun graduated(h: Habit, today: Long): Habit =
+        h.copy(freqNum = 1, freqDen = 7, reminderDays = 1 shl Math.floorMod(today + 3, 7))
+
+    const val GRADUATE_DAYS = 60
 
     fun compute(habit: Habit, entries: List<HabitEntry>, today: Long): HabitStats {
         val known = entries.filter { it.value != EntryValue.UNKNOWN }.sortedByDescending { it.epochDay }
@@ -90,6 +132,11 @@ object HabitMath {
             }
         }
 
+        // Unscheduled days with no entry act as skips: they neither break the streak nor drag the score.
+        if (habit.scheduleDays and 127 != 127) {
+            for (i in 0 until size) if (computed[i] == EntryValue.UNKNOWN && !isScheduled(habit, from + i)) computed[i] = EntryValue.SKIP
+        }
+
         val completed = BooleanArray(size)
         if (numerical) {
             // shortcut: numeric completion uses a rolling den-day window, not Loop's calendar-aligned week/month; fine for daily targets.
@@ -98,7 +145,8 @@ object HabitMath {
                 sum += max(0, computed[i])
                 if (i - den >= 0) sum -= max(0, computed[i - den])
                 val total = sum / 1000.0
-                completed[i] = if (habit.targetType == TargetType.AT_LEAST) total >= habit.targetValue
+                completed[i] = if (computed[i] == EntryValue.SKIP) !isScheduled(habit, from + i)
+                else if (habit.targetType == TargetType.AT_LEAST) total >= habit.targetValue
                 else computed[i] >= 0 && total <= habit.targetValue
             }
         } else {
@@ -199,6 +247,13 @@ object HabitMath {
         return out
     }
 
+    fun frequencyLabel(h: Habit): String {
+        val base = if (isCounter(h)) "${h.targetValue.toInt()} times a day" else frequencyLabel(h.freqNum, h.freqDen)
+        if (h.scheduleDays and 127 == 127) return base
+        val days = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").filterIndexed { i, _ -> h.scheduleDays and (1 shl i) != 0 }
+        return (if (base == "Every day") "" else "$base · ") + days.joinToString(", ")
+    }
+
     fun frequencyLabel(num: Int, den: Int): String = when {
         num == 1 && den == 1 -> "Every day"
         num == 1 && den == 7 -> "Once a week"
@@ -211,8 +266,37 @@ object HabitMath {
 
 /** All non-archived habits with computed stats, recomputed off the main thread on any habit/entry change. */
 fun HabitDao.observeStats(today: Long, includeArchived: Boolean = false): Flow<List<HabitStats>> =
-    combine(observeHabits(), observeEntries()) { habits, entries ->
-        // shortcut: recomputes every habit on any entry change; per-habit caching if habit counts grow past ~100.
-        val byHabit = entries.groupBy { it.habitId }
-        habits.filter { includeArchived || !it.isArchived }.map { HabitMath.compute(it, byHabit[it.id].orEmpty(), today) }
+    // Watches the habits and their change counters (a few small rows), not every entry: a tick re-reads one habit.
+    combine(observeHabits(), observeRevs()) { habits, revs ->
+        val rev = revs.associate { it.habitId to it.rev }
+        habits.filter { includeArchived || !it.isArchived }.map { h -> cachedCompute(this, h, rev[h.id] ?: 0L, today) }
     }.flowOn(Dispatchers.Default)
+
+/** Last result per habit, valid while the habit row, its entry counter and the day are unchanged. */
+private class CachedStats(val rev: Long, val stats: HabitStats)
+// Keyed by DAO too: counters are per database (tests open several).
+private val statsCache = ConcurrentHashMap<Pair<HabitDao, Long>, CachedStats>()
+
+private suspend fun cachedCompute(dao: HabitDao, habit: Habit, rev: Long, today: Long): HabitStats {
+    val key = dao to habit.id
+    statsCache[key]?.let { c -> if (c.rev == rev && c.stats.today == today && c.stats.habit == habit) return c.stats }
+    // [rev] was read before these entries, so a write in between only makes the next emission recompute again.
+    return HabitMath.compute(habit, dao.entries(habit.id), today).also { statsCache[key] = CachedStats(rev, it) }
+}
+
+private val sharedScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+private val shared = ConcurrentHashMap<Pair<HabitDao, Long>, SharedFlow<List<HabitStats>>>()
+
+/**
+ * [observeStats] for screens: every screen open on the same day shares one live query and computation
+ * instead of each reading the whole entry table. One-shot reads (`first()` after a write) use [observeStats],
+ * which always queries fresh.
+ */
+fun HabitDao.sharedStats(today: Long, includeArchived: Boolean = false): Flow<List<HabitStats>> {
+    if (shared.size > 8) shared.clear() // old days; flows already collected keep working
+    val all = shared.getOrPut(this to today) {
+        // replayExpiration 0: once nobody watches, drop the cached list so a later subscriber never sees stale data.
+        observeStats(today, includeArchived = true).shareIn(sharedScope, SharingStarted.WhileSubscribed(5_000, 0), replay = 1)
+    }
+    return if (includeArchived) all else all.map { list -> list.filter { !it.habit.isArchived } }
+}

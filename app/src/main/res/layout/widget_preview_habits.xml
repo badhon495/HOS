@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget picker preview (API 31+); sample content only. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_preview_bg"
+    android:orientation="vertical"
+    android:padding="14dp"
+    tools:ignore="HardcodedText">
+
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Habits today · 1/3" android:textColor="@color/widget_preview_dim" android:textSize="13sp" />
+    <CheckBox android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Morning walk" android:textColor="@color/widget_preview_text" android:checked="true" />
+    <CheckBox android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Drink water" android:textColor="@color/widget_preview_text" android:checked="false" />
+    <CheckBox android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Journal" android:textColor="@color/widget_preview_text" android:checked="false" />
+</LinearLayout>

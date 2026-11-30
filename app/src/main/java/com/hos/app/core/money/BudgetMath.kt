@@ -26,6 +26,18 @@ object BudgetMath {
     }
 
 
+    /** What a repeating amount costs per month on average (a year = 12 months, 365.25 days). */
+    fun monthlyEquivalent(amount: Long, unit: Int, every: Int): Long {
+        val n = every.coerceAtLeast(1).toDouble()
+        val perMonth = when (unit) {
+            com.hos.app.core.database.PeriodUnit.DAY -> amount * 365.25 / 12 / n
+            com.hos.app.core.database.PeriodUnit.WEEK -> amount * 365.25 / 7 / 12 / n
+            com.hos.app.core.database.PeriodUnit.MONTH -> amount / n
+            else -> amount / 12.0 / n
+        }
+        return perMonth.roundToLong()
+    }
+
     fun ids(csv: String): Set<Long> = csv.split(',').mapNotNull { it.trim().toLongOrNull() }.toSet()
     fun tags(csv: String): Set<String> = csv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
@@ -79,6 +91,29 @@ object BudgetMath {
     }
 
     fun total(b: Budget, rows: List<TxnRow>): Long = rows.sumOf { contribution(b, it) }
+
+    /** First day to load so rollover budgets also see the previous cycle. */
+    fun loadFrom(b: Budget, cycle: Cycle): Long =
+        if (b.rollover) cycle(b, cycle.startDay - 1)?.startDay ?: cycle.startDay else cycle.startDay
+
+    /**
+     * This cycle's limit. With rollover, last cycle's leftover is added (or its overspend taken off),
+     * never going below zero. [rows] must start at [loadFrom].
+     * shortcut: carries one cycle only, not a running balance across many; upgrade if users ask for long chains.
+     */
+    fun limit(b: Budget, cycle: Cycle, rows: List<TxnRow>): Long {
+        val prev = if (b.rollover) cycle(b, cycle.startDay - 1) else null
+        if (prev == null || prev.startDay >= cycle.startDay) return b.targetMinor
+        val prevEnd = Dates.startOfDay(cycle.startDay)
+        val prevTotal = total(b, rows.filter { it.txn.epochMillis < prevEnd })
+        return (b.targetMinor + (b.targetMinor - prevTotal)).coerceAtLeast(0)
+    }
+
+    /** Total for [cycle] only, ignoring earlier rows loaded for [limit]. */
+    fun cycleTotal(b: Budget, cycle: Cycle, rows: List<TxnRow>): Long {
+        val start = Dates.startOfDay(cycle.startDay)
+        return total(b, rows.filter { it.txn.epochMillis >= start })
+    }
 
     /** Remaining amount spread over the days left in the cycle (including today); 0 when over. */
     fun safePerDay(target: Long, spent: Long, cycle: Cycle, today: Long): Long {

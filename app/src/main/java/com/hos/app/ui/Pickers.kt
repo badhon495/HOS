@@ -1,11 +1,19 @@
 package com.hos.app.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,6 +77,23 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
     )
 }
 
+/**
+ * Back (system gesture, or the returned function for the header arrow) asks before
+ * dropping edits. [draft] is compared to its value when [ready] first turned true,
+ * so leave out fields the screen fills in by itself after loading.
+ */
+@Composable
+fun rememberDiscardGuard(draft: Any?, ready: Boolean, onBack: () -> Unit): () -> Unit {
+    var baseline by remember { mutableStateOf<Any?>(null) }
+    var hasBaseline by remember { mutableStateOf(false) }
+    LaunchedEffect(ready) { if (ready && !hasBaseline) { baseline = draft; hasBaseline = true } }
+    val dirty = hasBaseline && draft != baseline
+    var asking by remember { mutableStateOf(false) }
+    BackHandler(enabled = dirty) { asking = true }
+    if (asking) ConfirmDialog("Discard changes?", "What you entered here won't be saved.", "Discard", onBack, { asking = false })
+    return { if (dirty) asking = true else onBack() }
+}
+
 /** Simple single-choice list dialog. */
 @Composable
 fun ChoiceDialog(title: String, options: List<String>, selected: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
@@ -79,7 +104,7 @@ fun ChoiceDialog(title: String, options: List<String>, selected: Int, onPick: (I
         containerColor = c.card,
         title = { Text(title, color = c.text) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 options.forEachIndexed { i, o ->
                     Row(Modifier.fillMaxWidth()) {
                         HosChip(o, i == selected, { onPick(i); onDismiss() }, Modifier.fillMaxWidth().padding(vertical = 1.dp))
@@ -88,5 +113,40 @@ fun ChoiceDialog(title: String, options: List<String>, selected: Int, onPick: (I
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close", color = c.dim) } },
+    )
+}
+
+/**
+ * Asks for a backup password. With [confirmTwice] the password must be typed twice (when creating one).
+ * Blank is allowed only when [allowBlank] (export without a password).
+ */
+@Composable
+fun PasswordDialog(
+    title: String, text: String, confirm: String, confirmTwice: Boolean, allowBlank: Boolean,
+    onConfirm: (CharArray?) -> Unit, onDismiss: () -> Unit,
+) {
+    val c = HosTheme.colors
+    var pw by remember { mutableStateOf("") }
+    var again by remember { mutableStateOf("") }
+    val mismatch = confirmTwice && pw.isNotEmpty() && again.isNotEmpty() && pw != again
+    val ok = (pw.isEmpty() && allowBlank) || (pw.length >= 4 && (!confirmTwice || pw == again))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = DialogShape,
+        containerColor = c.card,
+        title = { Text(title, color = c.text) },
+        text = {
+            Column {
+                Text(text, color = c.dim)
+                HosTextField(pw, { pw = it }, "Password", password = true)
+                if (confirmTwice) HosTextField(again, { again = it }, "Repeat password", password = true, supporting = if (mismatch) "Passwords don't match" else null)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(pw.takeIf { it.isNotEmpty() }?.toCharArray()); onDismiss() }, enabled = ok) {
+                Text(confirm, color = if (ok) c.sage else c.faint)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = c.dim) } },
     )
 }
