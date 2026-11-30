@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.hos.app.feature.habits
 
 import androidx.compose.foundation.background
@@ -140,19 +142,15 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
             }
 
             SectionTitle("How often")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FreqPreset.entries.chunked(3).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { p -> HosChip(p.label, preset == p, {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FreqPreset.entries.forEach { p -> HosChip(p.label, preset == p, {
                             preset = p
                             // "Times per day" is a measurable habit counted in taps; the target field below sets how many.
                             if (p == FreqPreset.PER_DAY) {
                                 h = h.copy(kind = HabitKind.NUMERICAL, targetType = TargetType.AT_LEAST, unit = HabitMath.COUNTER_UNIT)
                                 if (targetText.isBlank()) targetText = "2"
                             }
-                        }) } }
-                    }
-                }
+                        }) }
             }
             when (preset) {
                 FreqPreset.PER_WEEK, FreqPreset.PER_MONTH -> HosTextField(numText, { numText = it.filter(Char::isDigit).take(2) }, "How many times", keyboardType = KeyboardType.Number)
@@ -161,7 +159,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                     Column(Modifier.weight(1f)) { HosTextField(numText, { numText = it.filter(Char::isDigit).take(3) }, "Times", keyboardType = KeyboardType.Number) }
                     Column(Modifier.weight(1f)) { HosTextField(denText, { denText = it.filter(Char::isDigit).take(3) }, "In days", keyboardType = KeyboardType.Number) }
                 }
-                FreqPreset.DAYS -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(4.dp)) {
+                FreqPreset.DAYS -> androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(4.dp)) {
                     weekdayNames.forEachIndexed { i, n ->
                         val bit = 1 shl i
                         HosChip(n, h.scheduleDays and bit != 0, { h = h.copy(scheduleDays = h.scheduleDays xor bit) })
@@ -175,7 +173,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                 targetValue = targetText.toDoubleOrNull() ?: 0.0, unit = if (preset == FreqPreset.PER_DAY) HabitMath.COUNTER_UNIT else h.unit)), color = c.dim, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
 
             SectionTitle("Priority")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("High", "Medium", "Low", "Lowest").forEachIndexed { i, l -> HosChip(l, h.priority == i + 1, { h = h.copy(priority = i + 1) }) }
             }
 
@@ -195,7 +193,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                     ValueRow("Remind at", prayer?.let { it.title + offsetLabel(h.prayerOffset) } ?: "A set time", { dialog = "remindAt" }, HosIcons.Bell)
                     if (prayer == null) ValueRow("Time", Dates.time(h.reminderMinute!!), { dialog = "time" }, HosIcons.Bell)
                     else ValueRow("Offset", offsetLabel(h.prayerOffset).ifEmpty { "At the prayer time" }.trim(), { dialog = "prayerOffset" }, HosIcons.Bell)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(4.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(4.dp)) {
                         weekdayNames.forEachIndexed { i, n ->
                             val bit = 1 shl i
                             HosChip(n, h.reminderDays and bit != 0, { h = h.copy(reminderDays = h.reminderDays xor bit) })

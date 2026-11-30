@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.hos.app.feature.money
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -337,7 +339,7 @@ private fun SplitSection(
 ) {
     val c = HosTheme.colors
     if (parts.isEmpty()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
             HosChip("Split across categories", false, onAdd, icon = "transfer")
             if (canShare) HosChip("Split with a friend", false, onAddFriend, icon = "family")
         }
@@ -357,7 +359,7 @@ private fun SplitSection(
         fontSize = 13.sp, color = if (mainMinor > 0) c.dim else c.terra, modifier = Modifier.padding(top = 4.dp),
     )
     if (parts.any { it.person != null }) Text("Friends' shares go to Debts as money they owe you.", fontSize = 12.sp, color = c.faint)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
         HosChip("Add category", false, onAdd, icon = "transfer")
         if (canShare) HosChip("Add friend", false, onAddFriend, icon = "family")
     }
@@ -370,7 +372,7 @@ private fun ReceiptRow(photo: String?, onTake: () -> Unit, onPick: () -> Unit, o
     var full by remember { mutableStateOf(false) }
     Text("Receipt", fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
     if (photo == null) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HosChip("Take photo", false, onTake, icon = "receipt")
             HosChip("Choose image", false, onPick)
         }
@@ -409,7 +411,7 @@ private fun CategoryGrid(cats: List<Category>, selected: Long?, onPick: (Long) -
                             .clickable(role = Role.RadioButton) { onPick(cat.id) }.padding(vertical = 8.dp),
                     ) {
                         Icon(appIcon(cat.emoji), null, tint = paletteColor(cat.color), modifier = Modifier.size(22.dp))
-                        Text(cat.name, fontSize = 11.sp, color = if (sel) c.text else c.dim, maxLines = 1, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
+                        Text(cat.name, fontSize = 11.sp, color = if (sel) c.text else c.dim, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal)
                     }
                 }
                 repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }

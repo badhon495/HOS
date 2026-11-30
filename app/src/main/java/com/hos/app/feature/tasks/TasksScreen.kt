@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.hos.app.feature.tasks
 
 import androidx.compose.foundation.background
@@ -278,7 +280,7 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
         }
         val f = s.filter
         val filterLabel = f.priority?.let { "Priority $it" } ?: f.tag?.let { "#$it" } ?: f.goalId?.let { id -> goals.firstOrNull { it.id == id }?.title }
-        if (filterLabel != null) Row(Modifier.padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (filterLabel != null) androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HosChip("Only $filterLabel", true, { filtering = true })
             HosChip("Clear filter", false, { vm.filter.value = f.copy(priority = null, tag = null, goalId = null) })
         }

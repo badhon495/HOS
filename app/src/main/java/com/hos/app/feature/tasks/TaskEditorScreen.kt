@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.hos.app.feature.tasks
 
 import androidx.compose.foundation.background
@@ -114,7 +116,7 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
             HosTextField(task.notes, { task = task.copy(notes = it) }, "Notes", singleLine = false)
 
             SectionTitle("Priority")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 (1..4).forEach { p ->
                     HosChip(if (p == 4) "None" else "P$p", task.priority == p, { task = task.copy(priority = p) }, color = com.hos.app.ui.priorityColor(p))
                 }
@@ -125,7 +127,7 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
                 ValueRow("Due date", task.dueEpochDay?.let { Dates.relativeDay(it) } ?: "None", { dialog = "date" }, HosIcons.Calendar)
                 if (task.dueEpochDay != null) {
                     ValueRow("Time", task.dueMinute?.let { Dates.time(it) } ?: "Any time", { dialog = "time" })
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(4.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(4.dp)) {
                         HosChip("Clear date", false, { task = task.copy(dueEpochDay = null, dueMinute = null, repeatUnit = null) })
                         if (task.dueMinute != null) HosChip("Clear time", false, { task = task.copy(dueMinute = null) })
                     }

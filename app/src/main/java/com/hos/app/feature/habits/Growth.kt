@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.hos.app.feature.habits
 
 import androidx.compose.foundation.background
@@ -15,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,7 +62,6 @@ import com.hos.app.ui.SectionTitle
 import com.hos.app.ui.ValueRow
 import com.hos.app.ui.money
 import com.hos.app.ui.paletteColor
-import com.hos.app.ui.theme.DialogShape
 import com.hos.app.ui.theme.HosTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -209,48 +209,61 @@ fun GrowthScreen(app: HosApplication, onBack: () -> Unit) {
 private val feelings = listOf("Bored", "Stressed", "Tired", "Lonely", "Anxious", "Angry", "Happy", "Social")
 private const val BREATH_SECONDS = 120
 
-/** In the moment of a craving: a 2-minute breathing timer, the person's own reason, and an optional urge log. */
+/** In the moment of a craving: a full-screen 2-minute breathing timer, the person's own reason, and an optional urge log. */
 @Composable
 private fun CravingDialog(app: HosApplication, q: Quit, onDismiss: () -> Unit) {
     val c = HosTheme.colors
+    var round by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var left by remember { androidx.compose.runtime.mutableIntStateOf(BREATH_SECONDS) }
     var intensity by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var feeling by remember { mutableStateOf("") }
     var place by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { while (left > 0) { delay(1000); left-- } }
+    LaunchedEffect(round) { left = BREATH_SECONDS; while (left > 0) { delay(1000); left-- } }
     val elapsed = BREATH_SECONDS - left
     // 4 s in, 6 s out: a slow exhale calms the urge.
     val inhaling = left > 0 && elapsed % 10 < 4
     val scale by androidx.compose.animation.core.animateFloatAsState(if (left == 0) 0.7f else if (inhaling) 1f else 0.55f,
         androidx.compose.animation.core.tween(if (inhaling) 4000 else 6000), label = "breath")
-    AlertDialog(
-        onDismissRequest = onDismiss, shape = DialogShape, containerColor = c.card,
-        title = { Text("Ride it out", color = c.text) },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                androidx.compose.foundation.layout.Box(Modifier.padding(8.dp).size(120.dp), contentAlignment = Alignment.Center) {
-                    androidx.compose.foundation.layout.Box(Modifier.size(120.dp * scale).clip(androidx.compose.foundation.shape.CircleShape).background(c.sageSoft))
-                    Text(if (left == 0) "Done" else if (inhaling) "Breathe in" else "Breathe out", color = c.text, fontSize = 15.sp)
+    val center = androidx.compose.ui.text.style.TextAlign.Center
+    EditorPage(
+        "Ride it out", onDismiss, saveEnabled = intensity > 0, saveLabel = "Log urge",
+        onSave = { app.applicationScope.launch { app.habits.logUrge(q.id, intensity, feeling, place) } },
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            androidx.compose.foundation.layout.Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.layout.Box(Modifier.size(260.dp * scale).clip(androidx.compose.foundation.shape.CircleShape).background(c.sageSoft.copy(alpha = 0.45f)))
+                androidx.compose.foundation.layout.Box(Modifier.size(180.dp * scale).clip(androidx.compose.foundation.shape.CircleShape).background(c.sageSoft))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(if (left == 0) "Done" else if (inhaling) "Breathe in" else "Breathe out", color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Light)
+                    if (left > 0) Text("%d:%02d".format(left / 60, left % 60), fontSize = 14.sp, color = c.dim, modifier = Modifier.padding(top = 4.dp))
                 }
-                Text(if (left == 0) "Two minutes. The urge usually fades by now." else "%d:%02d".format(left / 60, left % 60), fontSize = 13.sp, color = c.dim)
-                if (q.reason.isNotBlank()) Text("\u201C${q.reason}\u201D", fontSize = 15.sp, color = c.text, fontWeight = FontWeight.SemiBold,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(vertical = 10.dp))
-                Text("Log this urge (optional)", fontSize = 13.sp, color = c.dim, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { (1..5).forEach { n -> HosChip("$n", intensity == n, { intensity = n }) } }
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-                    feelings.forEach { f -> HosChip(f, feeling == f, { feeling = if (feeling == f) "" else f }) }
-                }
-                HosTextField(place, { place = it.take(40) }, "Where, e.g. home, work")
             }
-        },
-        confirmButton = {
-            TextButton(enabled = intensity > 0, onClick = {
-                app.applicationScope.launch { app.habits.logUrge(q.id, intensity, feeling, place) }
-                onDismiss()
-            }) { Text("Log urge", color = c.sage) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close", color = c.dim) } },
-    )
+            if (left == 0) {
+                Text("Two minutes. The urge usually fades by now.", fontSize = 14.sp, color = c.dim, textAlign = center)
+                TextButton(onClick = { round++ }) { Text("Breathe again", color = c.sage) }
+            }
+            if (q.reason.isNotBlank()) HosCard(Modifier.fillMaxWidth().padding(top = 16.dp), padding = 20.dp) {
+                Text("Why you're quitting", fontSize = 12.sp, color = c.dim, textAlign = center, modifier = Modifier.fillMaxWidth())
+                Text("\u201C${q.reason}\u201D", fontSize = 18.sp, color = c.text, fontWeight = FontWeight.Medium, textAlign = center,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+            }
+        }
+        SectionTitle("Log this urge (optional)", Modifier.padding(top = 12.dp))
+        Text("How strong", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            (1..5).forEach { n -> HosChip("$n", intensity == n, { intensity = n }, Modifier.weight(1f)) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+            Text("Mild", fontSize = 12.sp, color = c.faint, modifier = Modifier.weight(1f))
+            Text("Intense", fontSize = 12.sp, color = c.faint)
+        }
+        Text("Feeling", fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp))
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            feelings.forEach { f -> HosChip(f, feeling == f, { feeling = if (feeling == f) "" else f }) }
+        }
+        Spacer(Modifier.size(16.dp))
+        HosTextField(place, { place = it.take(40) }, "Where, e.g. home, work")
+    }
 }
 
 /** Cards side by side, swiped right to left; the next one peeks in so it's clear there are more. */
@@ -326,7 +339,7 @@ private fun ChallengeDialog(app: HosApplication, initial: Challenge, habits: Lis
         deleteTitle = "Delete challenge?",
     ) {
         ValueRow("Habit", habit?.name ?: "Choose…", { picker = "habit" }, HosIcons.Target)
-        if (habit?.kind == HabitKind.NUMERICAL) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (habit?.kind == HabitKind.NUMERICAL) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             HosChip("Days done", ch.kind == ChallengeKind.DAYS, { ch = ch.copy(kind = ChallengeKind.DAYS) })
             HosChip("Total ${habit.unit}".trim(), ch.kind == ChallengeKind.TOTAL, { ch = ch.copy(kind = ChallengeKind.TOTAL) })
         }

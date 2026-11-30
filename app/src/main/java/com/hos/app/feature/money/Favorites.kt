@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -69,7 +70,7 @@ fun FavoritesRow(app: HosApplication, settings: AppSettings, modifier: Modifier 
             ) {
                 Icon(HosIcons.Star, null, tint = color, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(f.title, fontSize = 13.sp, color = c.text, maxLines = 1)
+                Text(f.title, fontSize = 13.sp, color = c.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(settings.money(f.amountMinor), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
             }

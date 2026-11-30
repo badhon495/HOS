@@ -63,6 +63,7 @@ import com.hos.app.ui.tapAndHold
 import com.hos.app.ui.theme.HosTheme
 import kotlinx.coroutines.launch
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
     val c = HosTheme.colors
@@ -96,7 +97,8 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
             item {
                 HosCard {
-                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    // FlowRow: at large font sizes stats wrap to a second line instead of crushing "total" into a letter column.
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         val monthAgo = stats.scoreAt(today - 30)
                         val delta = ((stats.scoreToday - monthAgo) * 100).toInt()
                         Big("${(stats.scoreToday * 100).toInt()}%", "strength", "${if (delta >= 0) "+$delta" else "$delta"} this month")
@@ -251,7 +253,7 @@ fun HabitDetailScreen(app: HosApplication, id: Long, nav: NavController) {
 @Composable
 private fun Big(value: String, label: String, sub: String?) {
     val c = HosTheme.colors
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 4.dp)) {
         Text(value, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = c.text)
         Text(label, fontSize = 11.sp, color = c.dim)
         if (sub != null) Text(sub, fontSize = 10.sp, color = c.faint)

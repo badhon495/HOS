@@ -135,7 +135,7 @@ fun ReviewScreen(app: HosApplication, yearArg: Int, nav: NavController) {
                         val max = r.money.topCategories.first().minor.coerceAtLeast(1)
                         r.money.topCategories.forEach { cat ->
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
-                                Text(cat.name, fontSize = 13.sp, color = c.text, modifier = Modifier.width(110.dp), maxLines = 1)
+                                Text(cat.name, fontSize = 13.sp, color = c.text, modifier = Modifier.width(110.dp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                                 ProgressBar(cat.minor.toFloat() / max, Modifier.weight(1f), paletteColor(cat.color ?: 0))
                                 Text(settings.money(cat.minor), fontSize = 12.sp, color = c.dim, modifier = Modifier.padding(start = 8.dp))
                             }

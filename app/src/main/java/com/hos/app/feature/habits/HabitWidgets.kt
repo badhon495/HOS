@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.hos.app.feature.habits
 
 import androidx.compose.foundation.background
@@ -140,7 +142,7 @@ fun EntryDialog(
                 if (numerical) {
                     HosTextField(number, { number = it.filter { ch -> ch.isDigit() || ch == '.' } }, if (h.unit.isNotBlank()) "Amount (${h.unit})" else "Amount", keyboardType = KeyboardType.Decimal)
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         HosChip("Done", choice == EntryValue.YES_MANUAL, { choice = EntryValue.YES_MANUAL })
                         HosChip("Not done", choice == EntryValue.NO, { choice = EntryValue.NO })
                         if (skipEnabled) HosChip("Skip", choice == EntryValue.SKIP, { choice = EntryValue.SKIP })

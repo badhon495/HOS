@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.hos.app.feature.onboarding
 
 import com.hos.app.ui.IconBadge
@@ -94,7 +96,7 @@ fun OnboardingScreen(app: HosApplication) {
                         Body("Your money, habits and tasks — together, offline, and calm. Habits grow from life goals; tasks can belong to habits.")
                         Spacer(Modifier.height(20.dp))
                         Text("Theme", color = c.dim, fontSize = 13.sp)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                             listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark").forEach { (m, l) ->
                                 HosChip(l, settings.themeMode == m, { scope.launch { app.prefs.set(Keys.themeMode, m.name) } })
                             }

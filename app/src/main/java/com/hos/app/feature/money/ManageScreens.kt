@@ -138,7 +138,6 @@ private fun WalletRow(wb: WalletBalance, settings: AppSettings, goalTitle: Strin
 @Composable
 private fun WalletDialog(app: HosApplication, initial: Wallet, goals: List<LifeGoal>, onDismiss: () -> Unit) {
     val c = HosTheme.colors
-    val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
     var w by remember { mutableStateOf(initial) }
     var initialText by remember { mutableStateOf(Money.toInput(initial.initialMinor)) }
@@ -154,10 +153,11 @@ private fun WalletDialog(app: HosApplication, initial: Wallet, goals: List<LifeG
                 // Goal fields only mean something on savings accounts.
                 goalMinor = goalText.toDoubleOrNull()?.takeIf { savings && it > 0 }?.let { Money.toMinor(it) },
                 goalEpochDay = w.goalEpochDay.takeIf { savings }, goalId = w.goalId.takeIf { savings })
-            scope.launch { app.database.moneyDao().upsertWallet(saved) }
+            // App scope: the page closes right after, which would cancel a screen-scoped write midway.
+            app.applicationScope.launch { app.database.moneyDao().upsertWallet(saved) }
         },
         onDelete = if (initial.id == 0L) null else ({
-            scope.launch { if (!app.money.deleteWalletIfUnused(initial)) snackbar?.show("Wallet has records — archive it instead") }
+            app.applicationScope.launch { if (!app.money.deleteWalletIfUnused(initial)) snackbar?.show("Wallet has records — archive it instead") }
         }),
         deleteTitle = "Delete wallet?", deleteText = "Only a wallet with no records can be deleted.",
     ) {
@@ -210,12 +210,11 @@ fun CategoriesScreen(app: HosApplication, onBack: () -> Unit) {
         }
     }
     editing?.let { initial ->
-        val scope = rememberCoroutineScope()
         var cat by remember(initial) { mutableStateOf(initial) }
         EditorPage(
             if (initial.id == 0L) "New category" else "Edit category", { editing = null }, saveEnabled = cat.name.isNotBlank(),
-            onSave = { scope.launch { dao.upsertCategory(cat.copy(name = cat.name.trim())) } },
-            onDelete = if (initial.id == 0L) null else ({ scope.launch { dao.deleteCategory(initial) } }),
+            onSave = { app.applicationScope.launch { dao.upsertCategory(cat.copy(name = cat.name.trim())) } },
+            onDelete = if (initial.id == 0L) null else ({ app.applicationScope.launch { dao.deleteCategory(initial) } }),
             deleteTitle = "Delete category?",
         ) {
             HosTextField(cat.name, { cat = cat.copy(name = it) }, "Name")

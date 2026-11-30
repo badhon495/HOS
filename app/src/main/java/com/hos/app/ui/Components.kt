@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,7 +84,7 @@ fun ScreenHeader(
             Spacer(Modifier.width(8.dp))
         }
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-            Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.headingSemantics())
+            Text(title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.headingSemantics())
             if (subtitle != null) Text(subtitle, fontSize = 13.sp, color = c.dim)
         }
         actions()
@@ -172,7 +173,7 @@ fun PillButton(
             Icon(icon, null, tint = if (enabled) fg else c.faint, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, color = if (enabled) fg else c.faint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(text, color = if (enabled) fg else c.faint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -197,7 +198,7 @@ fun HosChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Mod
             Icon(appIcon(icon), null, tint = color ?: c.dim, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(label, fontSize = 13.sp, color = if (selected) c.text else c.dim, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        Text(label, fontSize = 13.sp, color = if (selected) c.text else c.dim, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 240.dp))
     }
 }
 
@@ -357,8 +358,11 @@ fun ValueRow(title: String, value: String, onClick: () -> Unit, icon: ImageVecto
             Icon(icon, null, tint = c.dim, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(12.dp))
         }
-        Text(title, fontSize = 14.sp, color = c.text, modifier = Modifier.weight(1f))
-        Text(value, fontSize = 14.sp, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Label and value each get at most half, so a long value (e.g. a goal title) ellipsizes instead of squeezing the label.
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, fontSize = 14.sp, color = c.text, modifier = Modifier.weight(1f, fill = false))
+            Text(value, fontSize = 14.sp, color = c.dim, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp))
+        }
     }
 }
 

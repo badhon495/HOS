@@ -37,6 +37,7 @@ fun EditorPage(
     onDelete: (() -> Unit)? = null,
     deleteTitle: String = "Delete?",
     deleteText: String = "This can't be undone.",
+    saveLabel: String = "Save",
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = HosTheme.colors
@@ -55,7 +56,7 @@ fun EditorPage(
             content()
             Spacer(Modifier.height(24.dp))
         }
-        PillButton("Save", { onSave(); onBack() }, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), enabled = saveEnabled)
+        PillButton(saveLabel, { onSave(); onBack() }, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), enabled = saveEnabled)
     }
     if (confirmDelete) ConfirmDialog(deleteTitle, deleteText, "Delete", { onDelete?.invoke(); onBack() }, { confirmDelete = false })
 }
