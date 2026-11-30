@@ -1,13 +1,12 @@
 # HOS
 
-A personal Android app for daily life: habits, tasks, money and prayer times in one place. All data stays on the device, with optional encrypted backups.
+A personal Android app for daily life: habits, tasks and money in one place. All data stays on the device, with optional encrypted backups.
 
 ## Features
 
-- **Habits**: daily tracking with streaks, stats and streak freezes.
+- **Habits**: daily tracking with streaks, stats and streak freezes. Reminders can be set at a fixed time or relative to a prayer time (Fajr, Dhuhr, Asr, Maghrib, Isha), worked out on the device for a chosen city.
 - **Tasks**: to-dos with reminders that survive reboots.
 - **Money**: income and spending, with tasks that can carry an amount.
-- **Prayer times**: shown on the home screen.
 - **AI assist**: optional, through Gemini.
 - **Widgets and shortcuts**: balance and tasks home-screen widgets, plus a Quick Settings tile for logging a spend.
 - **Backup**: password-protected local copy or Google Drive, with an automatic snapshot before each app update.

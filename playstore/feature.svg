@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+  <rect width="1024" height="500" fill="#F5EAD8"/>
+  <g transform="translate(70,70) scale(3.333)">
+    <path d="M54,30 A24,24 0 1,1 33.2,42" fill="none" stroke="#7A8A5E" stroke-width="6" stroke-linecap="round"/>
+    <path d="M44,54 L51,61 L65,46" fill="none" stroke="#C67139" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="470" y="235" font-family="Caprasimo" font-size="120" fill="#3E4430">HOS</text>
+  <text x="474" y="300" font-family="Figtree" font-weight="600" font-size="38" fill="#7A8A5E">Habits, tasks and money</text>
+  <text x="474" y="348" font-family="Figtree" font-size="30" fill="#8A7A66">in one private app.</text>
+</svg>

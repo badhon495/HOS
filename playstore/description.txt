@@ -1,0 +1,44 @@
+HOS brings your habits, tasks and money together in one calm, private app. No account, no sign-up. Your data stays on your phone.
+
+BUILD HABITS THAT STICK
+• Track daily habits with streaks, stats and history
+• Streak freezes, so one missed day doesn't wipe out your progress
+• Quit bad habits too: log slips, note why you're quitting, and use a two-minute urge timer when a craving hits
+• Set goals and break them into small steps
+• Reminders at a set time, or linked to a prayer time (Fajr, Dhuhr, Asr, Maghrib, Isha) with an offset before or after
+
+GET THINGS DONE
+• To-dos with reminders that still work after your phone restarts
+• Routines for things you repeat
+• A daily plan to pick your top three
+• A focus timer for deep work
+• A weekly review to see what you finished
+
+TAKE CONTROL OF YOUR MONEY
+• Log income and spending across several wallets
+• Budgets by category, plus how much you can safely spend each day
+• Upcoming bills and a monthly forecast
+• Track debts: what you owe and what others owe you
+• Charts for spending, income vs expenses and net worth
+• Tasks can carry an amount, so paying a bill is one tap
+
+KNOW YOURSELF BETTER
+• Quick mood check-ins
+• Patterns and insights about what affects your mood
+
+FAST AND HANDY
+• Quick-add box for money, tasks, habits or mood
+• Search across records, tasks, habits, goals and #tags
+• Home-screen widgets for your balance and tasks
+• A Quick Settings tile to log spending in seconds
+
+PRIVATE AND SAFE
+• Everything is stored on your device
+• Lock the app with your fingerprint or face
+• Password-protected backups, saved on your phone or to your own Google Drive
+• An automatic snapshot before each app update, so your data is protected
+
+OPTIONAL AI COACH
+Turn on the AI coach (powered by Google Gemini) for suggested steps and plans. It's off by default. Nothing is sent anywhere unless you enable it.
+
+One app for the life you want to build: steady habits, a clear day and money that makes sense.
