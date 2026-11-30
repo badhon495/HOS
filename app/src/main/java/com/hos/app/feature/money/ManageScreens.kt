@@ -1,5 +1,6 @@
 package com.hos.app.feature.money
 
+import com.hos.app.ui.CurrencyPicker
 import com.hos.app.ui.HosCard
 import androidx.compose.runtime.produceState
 import androidx.compose.foundation.background
@@ -169,7 +170,7 @@ private fun WalletDialog(app: HosApplication, initial: Wallet, goals: List<LifeG
             ValueRow("Reach by", w.goalEpochDay?.let { Dates.shortDate(it) } ?: "No deadline", { picker = "date" }, HosIcons.Calendar)
             if (goals.isNotEmpty()) ValueRow("Life goal", goals.firstOrNull { it.id == w.goalId }?.title ?: "None", { picker = "goal" }, HosIcons.Target)
         }
-        HosTextField(w.currency, { w = w.copy(currency = it.uppercase().take(4)) }, "Currency code")
+        CurrencyPicker("Currency", w.currency, { w = w.copy(currency = it.code) })
         HosTextField(rateText, { rateText = it.filter { ch -> ch.isDigit() || ch == '.' } }, "1 ${w.currency} = ? in main currency", keyboardType = KeyboardType.Decimal)
         IconPicker(w.emoji) { w = w.copy(emoji = it) }
         ColorPicker(w.color) { w = w.copy(color = it) }

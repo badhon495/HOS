@@ -47,6 +47,7 @@ import com.hos.app.core.datastore.Keys
 import com.hos.app.core.datastore.ThemeMode
 import com.hos.app.core.notifications.Reminders
 import com.hos.app.core.time.Dates
+import com.hos.app.ui.CurrencyPicker
 import com.hos.app.ui.ChoiceDialog
 import com.hos.app.ui.ConfirmDialog
 import com.hos.app.ui.HosIcons
@@ -184,7 +185,7 @@ fun SettingsScreen(app: HosApplication, nav: NavController) {
                 SwitchRow("Reduce motion", s.reducedMotion, { set(Keys.reducedMotion, it) })
             }
             Section("Money", open == "money", { open = if (open == "money") "" else "money" }) {
-                HosTextField(s.currencySymbol, { if (it.isNotBlank()) set(Keys.currencySymbol, it.take(4)) }, "Currency symbol")
+                CurrencyPicker("Currency symbol", s.currencySymbol, { set(Keys.currencySymbol, it.symbol) })
                 SwitchRow("Symbol after amount", s.symbolAfter, { set(Keys.symbolAfter, it) }, "100 ৳ instead of ৳100")
                 ValueRow("Month starts on", if (s.monthStartDay <= 1) "1st (calendar month)" else ordinal(s.monthStartDay), { dialog = "monthStart" }, HosIcons.Calendar)
                 SwitchRow("Privacy mode", s.privacyMode, { set(Keys.privacyMode, it) }, "Hide amounts")

@@ -2,6 +2,7 @@
 
 package com.hos.app.feature.onboarding
 
+import com.hos.app.ui.CurrencyPicker
 import com.hos.app.ui.IconBadge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -114,7 +115,7 @@ fun OnboardingScreen(app: HosApplication) {
                         IconBadge("wallet", HosTheme.colors.sage, 80.dp)
                         Title("Your first wallet")
                         Body("Add more later — bank, bKash, savings. Home shows the total.")
-                        HosTextField(symbol, { symbol = it.take(4) }, "Currency symbol")
+                        CurrencyPicker("Currency", symbol, { symbol = it.symbol })
                         HosTextField(walletName, { walletName = it }, "Wallet name")
                         HosTextField(balance, { balance = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Current balance", keyboardType = KeyboardType.Decimal)
                     }

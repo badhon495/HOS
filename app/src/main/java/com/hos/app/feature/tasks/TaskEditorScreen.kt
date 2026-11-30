@@ -36,6 +36,7 @@ import com.hos.app.core.database.LifeGoal
 import com.hos.app.core.database.PeriodUnit
 import com.hos.app.core.database.Task
 import com.hos.app.core.time.Dates
+import com.hos.app.ui.FormCard
 import com.hos.app.ui.ChoiceDialog
 import com.hos.app.ui.ConfirmDialog
 import com.hos.app.ui.DayPickerDialog
@@ -123,7 +124,7 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
             }
 
             SectionTitle("When")
-            HosCard(padding = 8.dp) {
+            FormCard {
                 ValueRow("Due date", task.dueEpochDay?.let { Dates.relativeDay(it) } ?: "None", { dialog = "date" }, HosIcons.Calendar)
                 if (task.dueEpochDay != null) {
                     ValueRow("Time", task.dueMinute?.let { Dates.time(it) } ?: "Any time", { dialog = "time" })
@@ -155,24 +156,24 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
             }
 
             SectionTitle("Focus")
-            HosCard(padding = 8.dp) {
+            FormCard {
                 HosTextField(task.estimateMinutes?.toString() ?: "", { v -> task = task.copy(estimateMinutes = v.filter(Char::isDigit).take(4).toIntOrNull()) },
                     "Estimate (minutes)", keyboardType = KeyboardType.Number)
                 val ratio = estimateRatio
                 val est = task.estimateMinutes
                 if (ratio != null && est != null && est > 0) com.hos.app.core.habits.EstimateMath.describe(ratio)?.let { line ->
                     Text("$line — plan for about ${Math.round(est * ratio)} min.", fontSize = 12.sp, color = c.sage,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
                 }
                 if (task.spentMinutes > 0) Text(
                     "Spent ${task.spentMinutes} min" + (task.estimateMinutes?.let { " of $it estimated" } ?: ""),
-                    fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    fontSize = 13.sp, color = c.dim, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 )
-                if (id != 0L) PillButton("Start focus timer", { onFocus(id) }, Modifier.padding(4.dp), PillStyle.TONAL)
+                if (id != 0L) PillButton("Start focus timer", { onFocus(id) }, Modifier.padding(4.dp).align(Alignment.CenterHorizontally), PillStyle.TONAL)
             }
 
             SectionTitle("Cost")
-            HosCard(padding = 8.dp) {
+            FormCard {
                 HosTextField(costText, { v ->
                     costText = v.filter { it.isDigit() || it == '.' }
                     task = task.copy(costMinor = costText.toDoubleOrNull()?.let { com.hos.app.core.money.Money.toMinor(it) }?.takeIf { it > 0 })
@@ -181,11 +182,11 @@ fun TaskEditorScreen(app: HosApplication, id: Long, presetHabitId: Long, onBack:
                     ValueRow("Category", costCats.firstOrNull { it.id == task.costCategoryId }?.name ?: "None", { dialog = "costCat" }, HosIcons.Grid)
                     ValueRow("Pay from", costWallets.firstOrNull { it.id == task.costWalletId }?.name ?: "First wallet", { dialog = "costWallet" }, HosIcons.Wallet)
                 }
-                Text("Ticking the task off records this expense. Un-ticking removes it.", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                Text("Ticking the task off records this expense. Un-ticking removes it.", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
             }
 
             SectionTitle("Belongs to")
-            HosCard(padding = 8.dp) {
+            FormCard {
                 val habit = habits.firstOrNull { it.id == task.habitId }
                 val goal = habit?.let { h -> goals.firstOrNull { it.id == h.goalId } }
                 ValueRow("Habit", habit?.name ?: "None", { dialog = "habit" }, HosIcons.Target)

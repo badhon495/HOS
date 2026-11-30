@@ -33,6 +33,7 @@ import com.hos.app.core.database.HabitKind
 import com.hos.app.core.database.TargetType
 import com.hos.app.core.habits.HabitMath
 import com.hos.app.core.time.Dates
+import com.hos.app.ui.FormCard
 import com.hos.app.ui.ChoiceDialog
 import com.hos.app.ui.ColorPicker
 import com.hos.app.ui.ConfirmDialog
@@ -124,7 +125,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
         if (!loaded) return@Column
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             val goal = goals.firstOrNull { it.id == h.goalId }
-            HosCard(padding = 8.dp) {
+            FormCard {
                 ValueRow("Life goal", goal?.title ?: "Choose…", { dialog = "goal" }, HosIcons.Target)
             }
             HosTextField(h.name, { h = h.copy(name = it) }, "Habit name, e.g. Walk 30 minutes")
@@ -178,7 +179,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
             }
 
             SectionTitle("Time of day")
-            HosCard(padding = 8.dp) {
+            FormCard {
                 ValueRow("Usually done", timeOfDayLabels[h.timeOfDay], { dialog = "timeOfDay" }, HosIcons.Calendar)
             }
 
@@ -186,7 +187,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
             ColorPicker(h.color) { h = h.copy(color = it) }
 
             SectionTitle("Reminder")
-            HosCard(padding = 8.dp) {
+            FormCard {
                 SwitchRow("Remind me", h.reminderMinute != null, { if (it) askNotifications(); h = h.copy(reminderMinute = if (it) 8 * 60 else null) })
                 if (h.reminderMinute != null) {
                     val prayer = h.prayer?.let { com.hos.app.core.prayer.Prayer.entries.getOrNull(it) }
@@ -205,7 +206,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                 SectionTitle("Track automatically")
                 val cats by app.database.moneyDao().observeCategories().collectAsStateWithLifecycle(emptyList())
                 val expenseCats = cats.filter { !it.isArchived && it.type == com.hos.app.core.database.TxnType.EXPENSE }
-                HosCard(padding = 8.dp) {
+                FormCard {
                     ValueRow("From money records", com.hos.app.core.habits.AutoRule.labels[h.autoRule ?: 0], { dialog = "auto" }, HosIcons.Wallet)
                     when (h.autoRule) {
                         com.hos.app.core.habits.AutoRule.NO_SPEND_CATEGORY ->
@@ -231,7 +232,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
             SectionTitle("Habit stack")
             val others by app.database.habitDao().observeHabits().collectAsStateWithLifecycle(emptyList())
             val candidates = others.filter { !it.isArchived && it.id != h.id && it.afterHabitId != h.id }
-            HosCard(padding = 8.dp) {
+            FormCard {
                 ValueRow("Do after", candidates.firstOrNull { it.id == h.afterHabitId }?.name ?: "Nothing", { dialog = "after" }, HosIcons.Repeat)
                 Text("When that habit is done, you get a nudge for this one.", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(4.dp))
             }
@@ -240,7 +241,7 @@ fun HabitEditorScreen(app: HosApplication, id: Long, presetGoalId: Long, onBack:
                 { i -> h = h.copy(afterHabitId = if (i == 0) null else candidates[i - 1].id) }, { dialog = null })
 
             SectionTitle("Savings reward")
-            HosCard(padding = 8.dp) {
+            FormCard {
                 SwitchRow("Reward myself", rewardOn, { on ->
                     h = if (on) h.copy(
                         rewardFromWalletId = activeWallets.firstOrNull { it.kind == com.hos.app.core.database.WalletKind.LIQUID }?.id ?: activeWallets.firstOrNull()?.id,

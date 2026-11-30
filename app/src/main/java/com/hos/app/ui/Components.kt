@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,6 +34,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -124,6 +129,17 @@ fun HosCard(
             .padding(padding),
         content = content,
     )
+}
+
+/** True inside a [FormCard]: fields drop their outline so the card isn't a box inside a box. */
+private val LocalInFormCard = staticCompositionLocalOf { false }
+
+/** Card grouping editor fields and rows, with one shared inset so everything lines up on the same edges. */
+@Composable
+fun FormCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    CompositionLocalProvider(LocalInFormCard provides true) {
+        HosCard(modifier.padding(bottom = 4.dp), padding = 12.dp, content = content)
+    }
 }
 
 @Composable
@@ -306,18 +322,38 @@ fun HosTextField(
     placeholder: String? = null,
 ) {
     val c = HosTheme.colors
+    val visual = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None
+    val keyboard = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType)
+    val labelText: @Composable () -> Unit = { Text(label) }
+    val hint: (@Composable () -> Unit)? = placeholder?.let { { Text(it, color = c.dim) } }
+    val support: (@Composable () -> Unit)? = supporting?.let { { Text(it) } }
+    if (LocalInFormCard.current) {
+        // Inside a card: a filled, borderless field (label inside) instead of a second outline.
+        androidx.compose.material3.TextField(
+            value = value, onValueChange = onValueChange, label = labelText, placeholder = hint,
+            singleLine = singleLine, minLines = if (singleLine) 1 else 2, shape = RoundedCornerShape(16.dp),
+            visualTransformation = visual, keyboardOptions = keyboard, keyboardActions = doneKeyboardActions(), supportingText = support,
+            colors = androidx.compose.material3.TextFieldDefaults.colors(
+                focusedContainerColor = c.bg, unfocusedContainerColor = c.bg, disabledContainerColor = c.bg,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent,
+                focusedLabelColor = c.sage, unfocusedLabelColor = c.dim, focusedTextColor = c.text, unfocusedTextColor = c.text, cursorColor = c.sage,
+            ),
+            modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
+        )
+        return
+    }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = placeholder?.let { { Text(it, color = c.dim) } },
+        label = labelText,
+        placeholder = hint,
         singleLine = singleLine,
         minLines = if (singleLine) 1 else 2,
         shape = RoundedCornerShape(18.dp),
-        visualTransformation = if (password) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType),
+        visualTransformation = visual,
+        keyboardOptions = keyboard,
         keyboardActions = doneKeyboardActions(),
-        supportingText = supporting?.let { { Text(it) } },
+        supportingText = support,
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = c.sage, unfocusedBorderColor = c.line, focusedLabelColor = c.sage,
             unfocusedLabelColor = c.dim, focusedTextColor = c.text, unfocusedTextColor = c.text, cursorColor = c.sage,
@@ -332,7 +368,7 @@ fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, subt
     val c = HosTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().clip(ListRowShape).clickable(enabled = enabled, role = Role.Switch) { onChange(!checked) }.padding(vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().clip(ListRowShape).clickable(enabled = enabled, role = Role.Switch) { onChange(!checked) }.padding(vertical = 8.dp, horizontal = 4.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 14.sp, color = if (enabled) c.text else c.faint)
@@ -362,6 +398,60 @@ fun ValueRow(title: String, value: String, onClick: () -> Unit, icon: ImageVecto
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(title, fontSize = 14.sp, color = c.text, modifier = Modifier.weight(1f, fill = false))
             Text(value, fontSize = 14.sp, color = c.dim, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.weight(1f, fill = false).padding(start = 12.dp))
+        }
+    }
+}
+
+data class Currency(val code: String, val symbol: String, val name: String)
+
+val Currencies = listOf(
+    Currency("BDT", "৳", "Bangladeshi taka"),
+    Currency("USD", "$", "US dollar"),
+    Currency("EUR", "€", "Euro"),
+    Currency("GBP", "£", "British pound"),
+    Currency("INR", "₹", "Indian rupee"),
+    Currency("PKR", "Rs", "Pakistani rupee"),
+    Currency("NPR", "रू", "Nepalese rupee"),
+    Currency("LKR", "Rs", "Sri Lankan rupee"),
+    Currency("JPY", "¥", "Japanese yen"),
+    Currency("CNY", "¥", "Chinese yuan"),
+    Currency("KRW", "₩", "South Korean won"),
+    Currency("SAR", "﷼", "Saudi riyal"),
+    Currency("AED", "د.إ", "UAE dirham"),
+    Currency("QAR", "ر.ق", "Qatari riyal"),
+    Currency("KWD", "د.ك", "Kuwaiti dinar"),
+    Currency("MYR", "RM", "Malaysian ringgit"),
+    Currency("SGD", "S$", "Singapore dollar"),
+    Currency("IDR", "Rp", "Indonesian rupiah"),
+    Currency("THB", "฿", "Thai baht"),
+    Currency("PHP", "₱", "Philippine peso"),
+    Currency("TRY", "₺", "Turkish lira"),
+    Currency("RUB", "₽", "Russian ruble"),
+    Currency("CAD", "C$", "Canadian dollar"),
+    Currency("AUD", "A$", "Australian dollar"),
+    Currency("NZD", "NZ$", "New Zealand dollar"),
+    Currency("CHF", "Fr", "Swiss franc"),
+    Currency("BRL", "R$", "Brazilian real"),
+    Currency("MXN", "Mex$", "Mexican peso"),
+    Currency("ZAR", "R", "South African rand"),
+    Currency("NGN", "₦", "Nigerian naira"),
+    Currency("EGP", "E£", "Egyptian pound"),
+)
+
+/** A [ValueRow] that opens a dropdown of [Currencies]; [value] is whatever the row should show (symbol or code). */
+@Composable
+fun CurrencyPicker(title: String, value: String, onPick: (Currency) -> Unit) {
+    val c = HosTheme.colors
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Box {
+        ValueRow(title, value, { open = true })
+        androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = c.card, modifier = Modifier.heightIn(max = 360.dp)) {
+            Currencies.forEach { cur ->
+                androidx.compose.material3.DropdownMenuItem(
+                    text = { Text("${cur.symbol}  ${cur.code} · ${cur.name}", color = c.text) },
+                    onClick = { open = false; onPick(cur) },
+                )
+            }
         }
     }
 }

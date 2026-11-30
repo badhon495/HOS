@@ -194,7 +194,7 @@ fun GrowthScreen(app: HosApplication, onBack: () -> Unit) {
         }
     }
 
-    editQuit?.let { q -> QuitDialog(app, q, settings) { editQuit = null } }
+    editQuit?.let { q -> QuitDialog(app, q, settings, events.filter { it.quitId == q.id && it.kind == com.hos.app.core.database.QuitEventKind.URGE }) { editQuit = null } }
     slip?.let { q ->
         ConfirmDialog("Start again?", "It happens. ${q.name}: your ${QuitMath.duration(QuitMath.cleanMillis(q, now))} run is saved as your best if it was the longest.", "Start again",
             {
@@ -281,7 +281,7 @@ private fun <T> CardRow(list: List<T>, key: (T) -> Any, card: @Composable (T, Mo
 private fun trim(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else "%.1f".format(v)
 
 @Composable
-private fun QuitDialog(app: HosApplication, initial: Quit, settings: AppSettings, onDismiss: () -> Unit) {
+private fun QuitDialog(app: HosApplication, initial: Quit, settings: AppSettings, urges: List<com.hos.app.core.database.QuitEvent>, onDismiss: () -> Unit) {
     val c = HosTheme.colors
     var name by remember { mutableStateOf(initial.name) }
     var cost by remember { mutableStateOf(if (initial.costPerDayMinor > 0) Money.toInput(initial.costPerDayMinor) else "") }
@@ -305,6 +305,18 @@ private fun QuitDialog(app: HosApplication, initial: Quit, settings: AppSettings
         HosTextField(cost, { cost = it.filter { ch -> ch.isDigit() || ch == '.' } }, "It cost per day (optional, ${settings.currencySymbol})", keyboardType = KeyboardType.Decimal)
         ValueRow("Clean since", Dates.relativeDay(Dates.dayOf(since)) + " · " + Dates.time(Dates.minuteOfDay(since)), { pick = true }, HosIcons.Calendar)
         if (initial.relapses > 0) TextButton(onClick = { confirmUndo = true }) { Text("Undo last slip", color = c.sage) }
+        if (urges.isNotEmpty()) {
+            SectionTitle("Urges logged (${urges.size})")
+            urges.sortedByDescending { it.atMillis }.forEach { u ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(listOf(u.feeling, u.place).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "Urge" }, fontSize = 14.sp, color = c.text)
+                        Text(Dates.relativeDay(Dates.dayOf(u.atMillis)) + " · " + Dates.time(Dates.minuteOfDay(u.atMillis)), fontSize = 12.sp, color = c.dim)
+                    }
+                    Text("${u.intensity}/5", fontSize = 14.sp, color = c.sage)
+                }
+            }
+        }
     }
     if (pick) DayPickerDialog(Dates.dayOf(since), { d -> since = Dates.millis(d, Dates.minuteOfDay(since)) }, { pick = false })
     if (confirmUndo) ConfirmDialog("Undo last slip?", "For a slip logged by mistake: the clean run goes back to what it was before.", "Undo slip", {

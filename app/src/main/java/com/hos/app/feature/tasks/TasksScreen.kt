@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -272,10 +273,10 @@ fun TasksScreen(app: HosApplication, nav: NavController) {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         ) {
             items(TaskView.entries.toList(), key = { it.name }) { v ->
-                HosChip(v.label, s.filter.view == v && s.filter.listId == null, { vm.filter.value = vm.filter.value.copy(view = v, listId = null) })
+                HosChip(v.label, s.filter.view == v && s.filter.listId == null, { vm.filter.value = vm.filter.value.copy(view = v, listId = null) }, chipSize)
             }
             items(s.lists, key = { "l${it.id}" }) { l ->
-                HosChip(l.name, s.filter.listId == l.id, { vm.filter.value = vm.filter.value.copy(view = null, listId = l.id) })
+                HosChip(l.name, s.filter.listId == l.id, { vm.filter.value = vm.filter.value.copy(view = null, listId = l.id) }, chipSize)
             }
         }
         val f = s.filter
@@ -620,3 +621,6 @@ fun taskMeta(row: TaskRow, today: Long, hideDay: Boolean = false): String {
         t.tags.takeIf { it.isNotBlank() }?.split(',')?.joinToString(" ") { "#$it" },
     ).joinToString("  ·  ")
 }
+
+// Same as Habits: equal-width view chips.
+private val chipSize = Modifier.widthIn(min = 112.dp)

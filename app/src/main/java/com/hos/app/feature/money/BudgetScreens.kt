@@ -50,6 +50,7 @@ import com.hos.app.core.money.Expression
 import com.hos.app.core.money.Money
 import com.hos.app.core.time.Dates
 import com.hos.app.feature.home.TxnLine
+import com.hos.app.ui.FormCard
 import com.hos.app.ui.ChoiceDialog
 import com.hos.app.ui.ConfirmDialog
 import com.hos.app.ui.DayPickerDialog
@@ -103,7 +104,7 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
             HosTextField(target, { target = it.filter { ch -> ch.isDigit() || ch == '.' } }, "Target amount", keyboardType = KeyboardType.Decimal)
 
             SectionTitle("Period")
-            HosCard(padding = 8.dp) {
+            FormCard {
                 SwitchRow("Repeats", b.unit != null, { b = b.copy(unit = if (it) PeriodUnit.MONTH else null, endEpochDay = if (it) null else b.startEpochDay + 30) })
                 if (b.unit != null) ValueRow("Every", periodLabels[b.unit!!], { dialog = "period" }, HosIcons.Repeat)
                 ValueRow("Starts", Dates.shortDate(b.startEpochDay), { dialog = "start" }, HosIcons.Calendar)
@@ -131,7 +132,7 @@ fun BudgetEditorScreen(app: HosApplication, id: Long, onBack: () -> Unit) {
                 }
             }
             HosTextField(b.tags, { b = b.copy(tags = it.replace(" ", "")) }, "Only records with tags (optional, comma separated)")
-            if (activeGoals.isNotEmpty()) HosCard(padding = 8.dp) {
+            if (activeGoals.isNotEmpty()) FormCard {
                 ValueRow("Life goal", activeGoals.firstOrNull { it.id == b.goalId }?.title ?: "None", { dialog = "goal" }, HosIcons.Target)
             }
 
