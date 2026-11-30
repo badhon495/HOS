@@ -23,9 +23,11 @@ Minimum Android version: 8.0 (API 26). Target SDK: 37.
 Requirements: Android Studio (or the Android SDK) and JDK 17.
 
 ```sh
-./gradlew assembleDebug        # debug APK
-./gradlew installDebug         # build and install on a connected device
+./gradlew assemblePlayDebug    # debug APK
+./gradlew installPlayDebug     # build and install on a connected device
 ```
+
+Two flavors: `play` (with optional Google Drive backup, uses Play Services) and `fdroid` (no proprietary libraries, no Drive backup). Swap `Play` for `Fdroid` in any task name.
 
 Optional settings go in `local.properties` (gitignored):
 
@@ -40,7 +42,7 @@ RELEASE_KEY_ALIAS=...
 RELEASE_KEY_PASSWORD=...
 ```
 
-Then `./gradlew assembleRelease` for a release build.
+Then `./gradlew assemblePlayRelease` (or `assembleFdroidRelease`) for a release build.
 
 ## Tests
 
@@ -63,3 +65,7 @@ baselineprofile/  baseline profile generator
 ## Changing the database
 
 User data can't be recovered once lost, so schema changes follow strict rules: no destructive migrations, never edit old schema files, and every change gets a migration and a test. See [database-upgrades.md](database-upgrades.md) before touching anything in `core/database`.
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).

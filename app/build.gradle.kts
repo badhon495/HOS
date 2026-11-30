@@ -24,8 +24,8 @@ android {
         // 26 (not dhikr's 24) so java.time is available without desugaring.
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.0.0"
+        versionCode = 5
+        versionName = "1.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "DRIVE_WEB_CLIENT_ID", "\"$driveWebClientId\"")
         androidResources.localeFilters += listOf("en")
@@ -39,6 +39,16 @@ android {
             storePassword = localProps.getProperty("RELEASE_STORE_PASSWORD")
             keyAlias = localProps.getProperty("RELEASE_KEY_ALIAS")
             keyPassword = localProps.getProperty("RELEASE_KEY_PASSWORD")
+        }
+    }
+
+    // "play" has Google Drive backup (Play Services). "fdroid" has no proprietary libraries, so no Drive.
+    flavorDimensions += "store"
+    productFlavors {
+        create("play") { dimension = "store" }
+        create("fdroid") {
+            dimension = "store"
+            buildConfigField("String", "DRIVE_WEB_CLIENT_ID", "\"\"")
         }
     }
 
@@ -125,10 +135,10 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.kotlinx.serialization.json)
-    implementation(libs.androidx.credentials)
-    implementation(libs.androidx.credentials.play.services.auth)
-    implementation(libs.google.id)
-    implementation(libs.play.services.auth)
+    "playImplementation"(libs.androidx.credentials)
+    "playImplementation"(libs.androidx.credentials.play.services.auth)
+    "playImplementation"(libs.google.id)
+    "playImplementation"(libs.play.services.auth)
     implementation(libs.androidx.profileinstaller)
     baselineProfile(project(":baselineprofile"))
     implementation(libs.glance.appwidget)

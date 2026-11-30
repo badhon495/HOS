@@ -11,6 +11,12 @@ android {
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // Must mirror :app's flavors so each app flavor has a matching profile target.
+    flavorDimensions += "store"
+    productFlavors {
+        create("play") { dimension = "store" }
+        create("fdroid") { dimension = "store" }
+    }
     targetProjectPath = ":app"
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

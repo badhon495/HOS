@@ -26,7 +26,7 @@ HOS keeps everything on the device: money records, habit history, tasks and quit
 7. Run the migration test on a phone or emulator:
 
    ```sh
-   ./gradlew :app:connectedDebugAndroidTest
+   ./gradlew :app:connectedPlayDebugAndroidTest
    ```
 
 Never delete or edit an old schema file, and never remove a migration from the list.
@@ -36,5 +36,5 @@ Never delete or edit an old schema file, and never remove a migration from the l
 - [ ] Increase `versionCode` in `app/build.gradle.kts`. The pre-update snapshot only runs when it changes (and Play requires it).
 - [ ] Every schema file in `app/schemas/` is committed.
 - [ ] `MigrationTest` passes on a device.
-- [ ] Unit tests pass: `./gradlew :app:testDebugUnitTest`.
+- [ ] Unit tests pass: `./gradlew :app:testPlayDebugUnitTest`.
 - [ ] Install the new build over the previous release on a test phone with real data, and check that everything is still there.

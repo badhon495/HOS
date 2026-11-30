@@ -3,7 +3,7 @@
 #
 # One-time setup:
 #   python3 scripts/perf/heavy_backup.py && adb push heavy-backup.json /sdcard/Download/
-#   ./gradlew :app:assembleBenchmark && adb install -r app/build/outputs/apk/benchmark/app-benchmark.apk
+#   ./gradlew :app:assemblePlayBenchmark && adb install -r app/build/outputs/apk/play/benchmark/app-play-benchmark.apk
 #   open the .bench app, skip onboarding, Settings > Backup & data > Restore from backup > heavy-backup.json
 #
 # Run:  scripts/perf/bench.sh [apk]   (with an apk: installs it first, keeping the restored data)
